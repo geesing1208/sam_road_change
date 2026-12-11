@@ -204,15 +204,66 @@ def _source_files(source):
     return paths
 
 
+def coverage_sources(rows):
+    """Capture ordered raster identities, including external masks and metadata."""
+    result = []
+    for row in rows:
+        paths = _source_files(row['source'])
+        files = []
+        for path in paths:
+            for member in (path, *(Path(str(path) + s) for s in ('.msk', '.aux.xml', '.ovr'))):
+                if member == path or member.exists():
+                    stat = member.stat()
+                    files.append([str(member), stat.st_size, stat.st_mtime_ns])
+        result.append([row['name'], files])
+    return result
+
+
+def _coverage_intact(target):
+    try:
+        checksums = json.loads(target.with_name('complete.json').read_text(encoding='utf-8'))
+        return all(hashlib.sha256(target.with_suffix(ext).read_bytes()).hexdigest() == checksums[ext]
+                   for ext in ('.shp', '.shx', '.dbf', '.prj', '.cpg'))
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
+def _polygonal_valid(geometry):
+    """Repair linework without buffer/convex-hull expansion; retain polygonal area only."""
+    from shapely import make_valid
+    from shapely.geometry import GeometryCollection
+    from shapely.ops import unary_union
+    if geometry.is_empty:
+        return geometry
+    if geometry.geom_type in {'MultiPolygon', 'GeometryCollection'} and not geometry.is_valid:
+        return _polygonal_valid(unary_union([_polygonal_valid(child) for child in geometry.geoms]))
+    repaired = geometry if geometry.is_valid else make_valid(geometry)
+    if repaired.geom_type in {'Polygon', 'MultiPolygon'}:
+        return repaired
+    pieces = []
+    def collect(item):
+        if item.geom_type == 'Polygon':
+            pieces.append(item)
+        elif hasattr(item, 'geoms'):
+            for child in item.geoms:
+                collect(child)
+    collect(repaired)
+    result = unary_union(pieces) if pieces else GeometryCollection()
+    if not result.is_valid:
+        raise ValueError('有效像元范围拓扑修复失败；未扩大或替代范围，请检查影像掩膜')
+    return result
+
+
 class _CoverageUnion:
     """Balanced unions: do not repeatedly union each tile into an ever larger polygon."""
     def __init__(self):
         self.levels = []
 
     def add(self, geometry):
+        geometry = _polygonal_valid(geometry)
         level = 0
         while level < len(self.levels) and self.levels[level] is not None:
-            geometry = self.levels[level].union(geometry)
+            geometry = _polygonal_valid(self.levels[level].union(_polygonal_valid(geometry)))
             self.levels[level] = None
             level += 1
         if level == len(self.levels):
@@ -222,13 +273,15 @@ class _CoverageUnion:
 
     def geometry(self):
         from shapely.ops import unary_union
-        return unary_union([g for g in self.levels if g is not None])
+        return _polygonal_valid(unary_union([g for g in self.levels if g is not None]))
 
 
 def materialize(root, rows):
     """Persist an immutable common valid-data polygon, using bounded mask reads."""
     import geopandas as gpd
+    import numpy as np
     import rasterio
+    from rasterio.enums import ColorInterp
     from rasterio.features import shapes
     from rasterio.windows import Window
     from shapely.geometry import shape
@@ -239,58 +292,71 @@ def materialize(root, rows):
     import os
     if not rows:
         raise ValueError('请至少选择一个期次')
-    common, identities = None, []
+    identity = coverage_sources(rows)
+    digest = hashlib.sha256(b'coverage_v5' + json.dumps(identity).encode()).hexdigest()[:24]
+    directory = Path(root).resolve() / '01_验证区' / '_imported' / digest
+    target = directory / 'common.shp'
+    result = dict(boundary=str(target), notice='已按各期共同有效覆盖生成范围；缺失瓦片和 NoData 区域不纳入该范围。')
+    if _coverage_intact(target):
+        return result
+    common = None
+    preferred_crs = None
     for row in rows:
         accumulator = _CoverageUnion()
         transforms = {}
         for path in _source_files(row['source']):
-            stat = path.stat()
-            identities.append([str(path), stat.st_size, stat.st_mtime_ns])
             with rasterio.open(path) as ds:
                 check_native_blocks(ds)
                 if ds.crs is None:
                     raise ValueError(f'影像缺少坐标信息：{path}')
+                preferred_crs = preferred_crs or ds.crs
                 key = ds.crs.to_wkt()
                 if key not in transforms:
-                    transforms[key] = Transformer.from_crs(ds.crs, 4326, always_xy=True).transform
+                    transforms[key] = Transformer.from_crs(ds.crs, preferred_crs, always_xy=True).transform
                 project = transforms[key]
+                alpha = [i for i, color in enumerate(ds.colorinterp, 1) if color == ColorInterp.alpha]
+                bands = list(range(1, min(ds.count, 3) + 1))
                 for y in range(0, ds.height, 512):
                     for x in range(0, ds.width, 512):
                         window = Window(x, y, min(512, ds.width-x), min(512, ds.height-y))
-                        valid = ds.dataset_mask(window=window) > 0
-                        pieces = [shape(g) for g, _ in shapes(valid.astype('uint8'), mask=valid, transform=ds.window_transform(window))]
+                        # All required image bands must be valid. Respect GDAL masks,
+                        # alpha/NoData and unmarked NaN/Inf; do not guess from RGB color.
+                        valid = (ds.read_masks(bands, window=window) > 0).all(axis=0)
+                        pixels = ds.read(bands, window=window)
+                        valid &= np.isfinite(pixels).all(axis=0)
+                        for band, values in zip(bands, pixels):
+                            nodata = ds.nodatavals[band-1]
+                            if nodata is not None:
+                                valid &= values != nodata
+                        if alpha:
+                            valid &= (ds.read(alpha, window=window) > 0).all(axis=0)
+                        pieces = [_polygonal_valid(shape(g)) for g, _ in shapes(valid.astype('uint8'), mask=valid, transform=ds.window_transform(window))]
                         if pieces:
-                            polygon = transform(project, unary_union(pieces))
+                            polygon = _polygonal_valid(transform(project, unary_union(pieces)))
                             accumulator.add(polygon)
         coverage = accumulator.geometry()
         if coverage.is_empty:
             raise ValueError(f"{row['name']} 没有有效影像像元")
-        common = coverage if common is None else common.intersection(coverage)
+        common = coverage if common is None else _polygonal_valid(common.intersection(coverage))
     if common is None or common.is_empty or common.area == 0:
         raise ValueError('所选期次没有共同有效覆盖范围，请提供独立范围并检查影像')
     if common.geom_type == 'GeometryCollection':
         common = unary_union([g for g in common.geoms if g.geom_type in {'Polygon', 'MultiPolygon'}])
     if common.is_empty:
         raise ValueError('共同覆盖没有有效面范围')
-    digest = hashlib.sha256(b'coverage_v2' + common.wkb + json.dumps(identities, sort_keys=True).encode()).hexdigest()[:24]
-    directory = Path(root).resolve() / '01_验证区' / '_imported' / digest
+    if coverage_sources(rows) != identity:
+        raise ValueError('范围计算期间影像或掩膜发生变化，请重新开始处理')
     directory.mkdir(parents=True, exist_ok=True)
-    target = directory / 'common.shp'
     marker = directory / 'complete.json'
-    intact = False
-    if marker.is_file():
-        try:
-            expected = json.loads(marker.read_text(encoding='utf-8'))
-            intact = isinstance(expected, dict) and all(target.with_suffix(ext).is_file() and
-                         hashlib.sha256(target.with_suffix(ext).read_bytes()).hexdigest() == digest
-                         for ext, digest in expected.items()) and all(ext in expected for ext in ('.shp','.shx','.dbf','.prj'))
-        except (OSError, ValueError):
-            pass
-    if not intact:
-        frame = gpd.GeoDataFrame({'name': ['common']}, geometry=[common], crs=4326)
+    if not _coverage_intact(target):
+        frame = gpd.GeoDataFrame({'name': ['common']}, geometry=[common], crs=preferred_crs)
         with tempfile.TemporaryDirectory(prefix='.coverage-', dir=directory.parent) as temporary:
             staged = Path(temporary) / 'common.shp'
-            frame.to_crs(analysis_crs_for(4326, frame)).to_file(staged, engine='pyogrio', encoding='UTF-8')
+            frame = frame.to_crs(analysis_crs_for(preferred_crs, frame))
+            frame.geometry = frame.geometry.map(_polygonal_valid)
+            if frame.geometry.is_empty.any() or not frame.geometry.is_valid.all():
+                raise ValueError('投影后的共同有效范围为空或拓扑无效；未发布范围')
+            frame.to_file(staged, engine='pyogrio', encoding='UTF-8')
             checksums = {}
             for ext in ('.shp','.shx','.dbf','.prj','.cpg'):
                 file = staged.with_suffix(ext)
@@ -299,13 +365,46 @@ def materialize(root, rows):
             pending = Path(temporary) / 'complete.json'
             pending.write_text(json.dumps(checksums), encoding='utf-8')
             os.replace(pending, marker)
-    return dict(boundary=str(target), notice='已按各期共同有效覆盖生成范围；缺失瓦片和 NoData 区域不纳入该范围。')
+    return result
+
+
+
+def resolve_areas(root, areas, periods):
+    """Resolve optional boundaries without changing the editable project configuration.
+
+    Each period contributes the union of its valid image pixels; periods intersect.
+    Explicit boundaries are authoritative and are never replaced by this helper.
+    """
+    if not root or not str(root).strip():
+        raise ValueError('自动生成范围需要项目目录')
+    root = Path(root).expanduser().resolve()
+    resolved = []
+    for area, boundary in areas:
+        if str(boundary).strip():
+            resolved.append([area, str(boundary)])
+            continue
+        rows = []
+        for name, period, source in periods:
+            if name == area:
+                values = [str((root / value.strip().strip('"')).resolve())
+                          for value in str(source).splitlines() if value.strip()]
+                rows.append(dict(name=period, source='\n'.join(values)))
+        if len(rows) < 2 or len({row['name'] for row in rows}) != len(rows):
+            raise ValueError(f'{area}：自动范围需要至少两个不同期次')
+        try:
+            result = materialize(root, rows)
+        except (OSError, ValueError) as exc:
+            raise ValueError(f'{area}：无法生成共同有效范围：{exc}') from exc
+        resolved.append([area, result['boundary']])
+    return dict(areas=resolved)
 
 
 def main():
     request = json.load(sys.stdin)
     if request['action'] == 'scan':
         result = discover(request['directory'])
+    elif request['action'] == 'resolve_areas':
+        result = resolve_areas(request['root'], request['areas'], request['periods'])
     elif request['action'] == 'materialize':
         result = materialize(request['root'], request['rows'])
     else:

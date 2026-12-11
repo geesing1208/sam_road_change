@@ -95,6 +95,24 @@ class ReviewUiTests(unittest.TestCase):
         self.dialog.deleteLater()
         APP.processEvents()
 
+    def test_preview_warnings_remain_visible_without_permanent_help_text(self):
+        self.assertTrue(self.dialog.view_note.isHidden())
+        self.dialog._preview()
+        self.assertFalse(self.dialog.view_note.isHidden())
+        self.assertIn('正在读取', self.dialog.view_note.text())
+        warning = image_reply('0')
+        warning['warnings'] = ['部分影像范围无数据']
+        self.service.pending = 'preview'
+        self.service.reply(warning)
+        self.assertFalse(self.dialog.view_note.isHidden())
+        self.assertIn('无数据', self.dialog.view_note.text())
+        self.service.pending = 'preview'
+        self.service.reply(image_reply('0'))
+        self.assertTrue(self.dialog.view_note.isHidden())
+        self.service.failed.emit('preview', '影像不可读')
+        self.assertFalse(self.dialog.view_note.isHidden())
+        self.assertFalse(self.dialog.keep.isEnabled())
+
     def test_decisions_undo_filter_and_save(self):
         self.assertTrue(self.dialog.keep.isEnabled())
         self.dialog.reject_button.click()
@@ -229,7 +247,7 @@ class ReviewUiTests(unittest.TestCase):
         self.assertEqual(self.dialog.items.currentRow(), 2)
         self.assertEqual(self.dialog.features[2]['status'], 'pending')
         self.assertIn('撤销', self.dialog.message.text())
-        self.assertIn('待复核', self.dialog.record_label.text())
+        self.assertIn('待复核', self.dialog.details.text())
 
     def test_resume_starts_at_first_unreviewed_and_reset_stays_on_item(self):
         resumed = copy.deepcopy(self.data)

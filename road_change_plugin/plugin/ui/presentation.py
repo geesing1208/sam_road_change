@@ -1,5 +1,5 @@
 """Small layout primitives; colors and typography come from the Qt host."""
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QRect
 from PySide6.QtGui import QPalette, QPainter, QPen
 from PySide6.QtWidgets import QWidget, QHBoxLayout, QLabel, QToolButton, QSizePolicy
 
@@ -50,11 +50,20 @@ class AccordionButton(QToolButton):
         subtle = foreground
         subtle.setAlpha(22)
         if self.underMouse():
-            painter.fillRect(self.rect(), self.palette().color(QPalette.ColorRole.AlternateBase))
+            hover = self.palette().color(QPalette.ColorRole.Text)
+            hover.setAlpha(8)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(hover)
+            painter.drawRoundedRect(self.rect(), 6, 6)
         painter.setPen(QPen(subtle, 1))
-        painter.drawLine(0, self.height() - 1, self.width(), self.height() - 1)
+        if not self.property('noDivider'):
+            painter.drawLine(0, self.height() - 1, self.width(), self.height() - 1)
         painter.setPen(self.palette().color(QPalette.ColorRole.Text))
-        painter.drawText(self.rect().adjusted(0, 0, -26, 0), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, self.text())
+        leading = self.property('leadingIcon')
+        if leading:
+            from .home_icons import icon
+            icon(leading, self.palette().color(QPalette.ColorRole.Text).name(), 18).paint(painter, QRect(0, (self.height()-18)//2, 18, 18))
+        painter.drawText(self.rect().adjusted(30 if leading else 0, 0, -26, 0), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, self.text())
         painter.setPen(QPen(self.palette().color(QPalette.ColorRole.PlaceholderText), 1.4))
         x, y = self.width() - 12, self.height() // 2
         if self.isChecked():

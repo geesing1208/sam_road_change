@@ -275,8 +275,8 @@ def ordered_periods(values: Iterable[str]) -> list[str]:
     return sorted((str(value).strip() for value in values), key=period_sort_key)
 
 
-def period_order_manifest(values: Iterable[str]) -> dict:
-    ordered = ordered_periods(values)
+def period_order_manifest(values: Iterable[str], *, preserve_order: bool = False) -> dict:
+    ordered = [str(value).strip() for value in values] if preserve_order else ordered_periods(values)
     info = [parse_period(value) for value in ordered]
     return {
         "period_order": ordered,

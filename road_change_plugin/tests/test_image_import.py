@@ -34,16 +34,35 @@ class ImageImportTests(unittest.TestCase):
         self.addCleanup(page.close)
         return page
 
+    def test_filename_collision_defaults_do_not_rename_existing_inputs(self):
+        page = self.panel()
+        page.set_period(None, 'scene', 'existing.txt')
+        page.begin_import([self.file('one/scene.tif'), self.file('two/scene.tif')])
+        self.assertEqual([r[1] for r in page.inputs()['periods']], ['scene', 'scene_2', 'scene_3'])
+        self.assertEqual(page.inputs()['periods'][0][1], 'scene')
+
+    def test_editor_filename_default_preserves_manual_name(self):
+        page = self.panel()
+        page.edit_period(None)
+        path = str(self.file('first_scene.tif'))
+        with patch('plugin.ui.data_configuration.QFileDialog.getOpenFileNames', return_value=([path], '')):
+            page._choose_images()
+        self.assertEqual(page.period_name.text(), 'first_scene')
+        page.period_name.setText('人工名称')
+        with patch('plugin.ui.data_configuration.QFileDialog.getOpenFileName', return_value=(str(self.file('next.txt','image.tif')), '')):
+            page._choose_txt()
+        self.assertEqual(page.period_name.text(), '人工名称')
+
     def test_date_formats_calendar_validity_and_ambiguity(self):
         for text in ('A_20250118_01', 'A_2025-01-18', 'A_2025_01_18'):
             self.assertEqual(dates(text), {'20250118'})
         self.assertEqual(dates('20250230_20251301_1202501189'), set())
         self.assertEqual(dates('2024-02-29'), {'20240229'})
         rows, _ = import_periods([self.file('20250118_to_20260203.tif')])
-        self.assertEqual(rows[0]['name'], '')
+        self.assertEqual(rows[0]['name'], '20250118_to_20260203')
         self.assertIn('多个日期', rows[0]['reason'])
         rows, _ = import_periods([self.file('2026-02-30.tif')])
-        self.assertEqual(rows[0]['name'], '')
+        self.assertEqual(rows[0]['name'], '2026-02-30')
         self.assertIn('日期无效', rows[0]['reason'])
 
     def test_multiple_txts_each_create_one_period_with_filename_priority(self):
@@ -52,22 +71,21 @@ class ImageImportTests(unittest.TestCase):
         x = self.file('wrong_19990101.txt', str(a))
         y = self.file('second.txt', str(b))
         rows, notices = import_periods([x, y])
-        self.assertEqual([r['name'] for r in rows], ['20250118', '20260203'])
+        self.assertEqual([r['name'] for r in rows], ['second', 'wrong_19990101'])
         self.assertEqual([r['count'] for r in rows], [1, 1])
         self.assertEqual({r['source'] for r in rows}, {str(x), str(y)})
         self.assertFalse(notices)
 
     def test_annual_files_group_without_inventing_month_or_day(self):
         rows, _ = import_periods([self.file('20260101/2021年-1.tif'), self.file('2022-1.tif')])
-        self.assertEqual([r['name'] for r in rows], ['2021', '2022'])
+        self.assertEqual([r['name'] for r in rows], ['2021年-1', '2022-1'])
 
-    def test_package_confirmation_cancel_and_generated_boundary_are_atomic(self):
+    def test_package_confirmation_cancel_and_preserves_manual_boundary(self):
         page = self.panel()
         drafts, notices = import_periods([self.file('2021.tif'), self.file('2022.tif')])
         result = dict(variants=[dict(label='切图 · 15 级', drafts=drafts, notices=notices)])
         with patch('plugin.ui.data_configuration.QInputDialog.getItem', return_value=('切图 · 15 级（2 期，2 幅）', True)):
             page._package_scanned(result)
-        self.assertFalse(page.import_confirmation.generate_boundary.isChecked())
 
         self.assertFalse(page.inputs()['periods'])
         page._cancel_import()
@@ -75,18 +93,12 @@ class ImageImportTests(unittest.TestCase):
         self.assertFalse(page.inputs()['input_packages'])
         with patch('plugin.ui.data_configuration.QInputDialog.getItem', return_value=('切图 · 15 级（2 期，2 幅）', True)):
             page._package_scanned(result)
-        page.import_confirmation.generate_boundary.setChecked(True)
         requests = []
         page.package_request = lambda request, callback: requests.append((request, callback))
         page._confirm_import()
-        self.assertFalse(page.inputs()['periods'])
         self.assertEqual(page.inputs()['areas'][0][1], 'boundary.shp')
-        request, callback = requests.pop()
-        self.assertEqual(request['action'], 'materialize')
-        self.assertEqual(len(request['rows']), 2)
-        callback(dict(boundary=str(self.root / 'common.shp')))
+        self.assertFalse(requests)
         self.assertEqual(len(page.inputs()['periods']), 2)
-        self.assertEqual(page.inputs()['areas'][0][1], str(self.root / 'common.shp'))
         self.assertEqual(page.inputs()['input_packages'][0]['version'], '切图 · 15 级')
         self.assertFalse(page.has_pending_edit)
 
@@ -109,32 +121,32 @@ class ImageImportTests(unittest.TestCase):
         self.assertEqual(reopened['input_packages'], model['input_packages'])
         self.assertEqual([p for _, p, _ in reopened['periods']], ['2021', '2022'])
 
-    def test_package_generates_missing_boundary_by_default_and_preserves_old_entry(self):
+    def test_package_and_ordinary_import_leave_optional_boundary_for_preflight(self):
         page = self.panel()
         page.boundary.edit.clear()
         drafts, notices = import_periods([self.file('2021.tif'), self.file('2022.tif')])
         result = dict(variants=[dict(label='整幅影像', drafts=drafts, notices=notices)])
         with patch('plugin.ui.data_configuration.QInputDialog.getItem', return_value=('整幅影像（2 期，2 幅）', True)):
             page._package_scanned(result)
-        self.assertTrue(page.import_confirmation.generate_boundary.isChecked())
-        page._cancel_import()
+        self.assertEqual(page.boundary.edit.placeholderText(), '自动生成')
+        page._confirm_import()
         page.begin_import([self.file('20230101.tif')])
-        self.assertTrue(page.import_confirmation.generate_boundary.isHidden())
-        self.assertFalse(page.import_confirmation.generate_boundary.isChecked())
+        self.assertEqual(page.inputs()['areas'][0][1], '')
+        self.assertEqual(len(page.inputs()['periods']), 3)
 
     def test_txt_filename_then_directory_fallback_and_relative_paths(self):
         self.file('20250118/no-date.tif')
         txt = self.file('20250118/list_2026-02-03.txt', '# comment\n"no-date.tif"\n')
         rows, _ = import_periods([txt])
-        self.assertEqual(rows[0]['name'], '20260203')
+        self.assertEqual(rows[0]['name'], 'list_2026-02-03')
         txt = self.file('20250118/list.txt', 'no-date.tif')
         rows, _ = import_periods([txt])
-        self.assertEqual(rows[0]['name'], '20250118')
+        self.assertEqual(rows[0]['name'], 'list')
 
     def test_same_date_rasters_group_together_and_multiple_dates_split(self):
         files = [self.file(name) for name in ('A_20250118_01.tif', 'B_2025-01-18_02.tiff', 'C_20260203.img')]
         rows, _ = import_periods(files + [files[0]])
-        self.assertEqual([(r['name'], r['count']) for r in rows], [('20250118', 2), ('20260203', 1)])
+        self.assertEqual([(r['name'], r['count']) for r in rows], [('20250118', 2), ('C_20260203', 1)])
 
     def test_folder_only_scans_selected_and_first_level_and_avoids_txt_duplicates(self):
         a = self.file('data/A_20250118.tif')
@@ -146,40 +158,40 @@ class ImageImportTests(unittest.TestCase):
         selected = folder_files(self.root / 'data')
         self.assertEqual(len(selected), 4)
         rows, notices = import_periods(selected)
-        self.assertEqual([(r['name'], r['count']) for r in rows], [('20250118', 1), ('20260203', 2)])
+        self.assertEqual([(r['name'], r['count']) for r in rows], [('20260203', 2), ('list', 1)])
         self.assertIn('未重复添加', notices[0])
 
     def test_txt_with_multiple_dates_requires_one_manual_name_not_silent_split(self):
         txt = self.file('fallback_20240101.txt', 'A_20250118.tif\nB_20260203.tif')
         rows, _ = import_periods([txt])
         self.assertEqual(len(rows), 1)
-        self.assertEqual(rows[0]['name'], '')
+        self.assertEqual(rows[0]['name'], 'fallback_20240101')
+        self.assertIn('多个日期', rows[0]['reason'])
         self.assertEqual(rows[0]['count'], 2)
 
-    def test_unknown_batch_can_be_corrected_once_and_committed_atomically(self):
+    def test_valid_files_join_draft_immediately_without_saving(self):
         page = self.panel()
         files = [self.file(f'unknown/tile_{i}.tif') for i in range(5)]
         page.begin_import(files)
-        panel = page.import_confirmation
-        self.assertEqual(panel.table.rowCount(), 1)
-        self.assertEqual(panel.table.item(0, 1).text(), '5 幅影像')
-        self.assertFalse(panel.apply_button.isEnabled())
-        self.assertFalse(page.inputs()['periods'])
-        self.assertTrue(page.has_pending_edit)
-        panel.table.item(0, 0).setText('春季影像')
-        self.assertTrue(panel.apply_button.isEnabled())
-        panel.apply_button.click()
-        self.assertEqual(page.inputs()['periods'][0][:2], ['北区', '春季影像'])
+        self.assertEqual(len(page.inputs()['periods']), 5)
         self.assertEqual(len(self.changes), 1)
         self.assertFalse(page.has_pending_edit)
+        self.assertTrue(page.import_confirmation.isHidden())
+        self.assertFalse((self.root / 'project_config.json').exists())
+        before = page.inputs()
+        with patch('plugin.ui.data_configuration.QFileDialog.getOpenFileNames', return_value=([], '')):
+            page.add_period_button.click()
+        self.assertEqual(page.inputs(), before)
 
     def test_duplicate_names_require_correction_without_partial_import(self):
         page = self.panel()
         page.set_period(None, '20250118', 'old.txt')
         first = self.file('one.txt', 'A_20250118.tif')
         second = self.file('two.txt', 'B_20250118.tif')
-        page.begin_import([first, second])
+        page._begin_drafts(*import_periods([first, second]))
         panel = page.import_confirmation
+        self.assertTrue(panel.apply_button.isEnabled())
+        panel.table.item(0, 0).setText('20250118')
         self.assertFalse(panel.apply_button.isEnabled())
         self.assertIn('已有期次重复', panel.message.text())
         panel.table.item(0, 0).setText('新的期次')
@@ -195,7 +207,9 @@ class ImageImportTests(unittest.TestCase):
         from PySide6.QtTest import QTest
         from PySide6.QtWidgets import QLineEdit
         page = self.panel()
-        page.begin_import([self.file('no-date.tif')])
+        drafts, notices = import_periods([self.file('no-date.tif')])
+        drafts[0]['name'] = ''
+        page._begin_drafts(drafts, notices)
         page.show()
         APP.processEvents()
         panel = page.import_confirmation
@@ -227,17 +241,17 @@ class ImageImportTests(unittest.TestCase):
         self.assertFalse(self.changes)
         self.assertTrue(page.save_button.isEnabled())
 
-    def test_multiple_txt_file_dialog_and_folder_entry_use_same_confirmation(self):
+    def test_multiple_txt_file_dialog_and_folder_entry_add_directly(self):
         page = self.panel()
         txts = [str(self.file(f'{p}.txt', f'A_{p}.tif')) for p in ('20250118', '20260203')]
         with patch('plugin.ui.data_configuration.QFileDialog.getOpenFileNames', return_value=(txts, '')) as choose:
             page.add_period_button.click()
-        self.assertEqual(page.import_confirmation.table.rowCount(), 2)
+        self.assertEqual(len(page.inputs()['periods']), 2)
         self.assertIn('*.txt', choose.call_args.args[-1])
         page._cancel_import()
         with patch('plugin.ui.data_configuration.QFileDialog.getExistingDirectory', return_value=str(self.root)):
             page.add_folder_button.click()
-        self.assertEqual(page.import_confirmation.table.rowCount(), 2)
+        self.assertEqual(len(page.inputs()['periods']), 4)
 
     def test_single_period_rename_and_delete_preserve_reference_and_valid_truths(self):
         page = self.panel()
@@ -270,12 +284,12 @@ class ImageImportTests(unittest.TestCase):
         APP.processEvents()
         self.assertEqual(page.scroll.horizontalScrollBar().maximum(), 0)
         self.assertLessEqual(page.minimumSizeHint().width(), 300)
-        table = page.import_confirmation.table
+        table = page.periods
         before = table.verticalScrollBar().value()
         event = QWheelEvent(QPointF(5, 5), QPointF(5, 5), QPoint(), QPoint(0, -120), Qt.MouseButton.NoButton,
                             Qt.KeyboardModifier.NoModifier, Qt.ScrollPhase.NoScrollPhase, False)
         APP.sendEvent(table.viewport(), event)
-        self.assertEqual(table.verticalScrollBar().value(), before)
+        self.assertGreater(table.verticalScrollBar().value(), before)
 
 
 if __name__ == '__main__':

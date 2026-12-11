@@ -703,7 +703,7 @@ def _valid_raster_footprint(path: Path, target_crs=None, *, checked_transforms=N
         raise RuntimeError(f"无法读取影像以完成覆盖预检：{path}: {exc}") from exc
 
 
-def validate_validation_inputs(period_entries, validation_area: str | Path, *, minimum_periods: int = 2) -> dict[str, Path]:
+def validate_validation_inputs(period_entries, validation_area: str | Path, *, minimum_periods: int = 2, preserve_order: bool = False) -> dict[str, Path]:
     """Validate repeated ``--period PERIOD PATH`` inputs before any model starts.
 
     Each user-facing period uses one TXT path list.  The listed rasters' valid-data
@@ -749,7 +749,7 @@ def validate_validation_inputs(period_entries, validation_area: str | Path, *, m
         if minimum_periods == 1:
             raise ValueError("至少需要一个 --period 期次")
         raise ValueError("验证模式至少需要两个 --period 期次")
-    return dict(sorted(periods.items(), key=lambda pair: period_sort_key(pair[0])))
+    return periods if preserve_order else dict(sorted(periods.items(), key=lambda pair: period_sort_key(pair[0])))
 
 
 def validation_truths(
@@ -805,10 +805,13 @@ def validation_batch_inputs(args: argparse.Namespace) -> tuple[
             raise ValueError("--validation-area 使用：区域名 验证区.shp；旧版单路径仍兼容")
         if not area_id or area_id in areas:
             raise ValueError(f"验证区名称为空或重复：{area_id}")
-        source = Path(source_value).expanduser().resolve()
-        if not source.is_file() or source.suffix.lower() != ".shp":
-            raise FileNotFoundError(f"找不到验证区 SHP：{source}")
-        areas[area_id] = str(source)
+        if source_value:
+            source = Path(source_value).expanduser().resolve()
+            if not source.is_file() or source.suffix.lower() != ".shp":
+                raise FileNotFoundError(f"找不到验证区 SHP：{source}")
+            areas[area_id] = str(source)
+        else:
+            areas[area_id] = ""
     if not areas:
         raise ValueError("验证模式必须至少提供一个 --validation-area 区域名 验证区.shp")
 
@@ -826,8 +829,14 @@ def validation_batch_inputs(args: argparse.Namespace) -> tuple[
             raise ValueError("--period 使用：区域名 期次 影像TXT；两参数形式会应用于全部验证区")
         for area_id in targets:
             period_entries[area_id].append([period, source])
+    if any(not boundary for boundary in areas.values()):
+        from app.input_packages import resolve_areas
+        root = os.environ.get('SAMROAD_PROJECT_ROOT') or str(Path(args.output_root).expanduser().resolve().parent)
+        resolved = resolve_areas(root, list(areas.items()),
+                                 [[area, name, source] for area, rows in period_entries.items() for name, source in rows])
+        areas = dict(resolved['areas'])
     grids = {
-        area_id: validate_validation_inputs(entries, areas[area_id])
+        area_id: validate_validation_inputs(entries, areas[area_id], preserve_order=getattr(args, "period_order", "name") == "input")
         for area_id, entries in period_entries.items()
     }
 
@@ -1635,7 +1644,8 @@ def normalize_validation_sources(
     area = _read_validation_area(Path(validation_area).expanduser().resolve())
     if tile_size <= 0 or tile_size > 4096:
         raise ValueError("验证区分析切片大小必须在 1..4096 内；保持原始分辨率，使用更多切片")
-    periods = dict(sorted(periods.items(), key=lambda pair: period_sort_key(pair[0])))
+    # The validated caller owns chronological order.
+    periods = dict(periods)
     sources = {period: listed_rasters(source) for period, source in periods.items()}
     if any(not rasters for rasters in sources.values()):
         missing = "、".join(period for period, rasters in sources.items() if not rasters)
@@ -2888,6 +2898,11 @@ def aggregate_change_evaluations(manifest: dict, job_root: Path) -> dict:
             if isinstance(row, dict) and row.get("class"):
                 grouped.setdefault(str(row["class"]), []).append(row)
 
+    if not grouped and manifest.get('input_spec', {}).get('plugin_automatic'):
+        manifest.pop('evaluation_summary', None)
+        for name in ('evaluation_summary.csv', 'evaluation_summary.json'):
+            (job_root / name).unlink(missing_ok=True)
+        return {}
     aggregate_rows = []
     for class_name in ("all", "added", "width_changed", "removed"):
         source_rows = grouped.get(class_name, [])
@@ -3177,6 +3192,8 @@ def _evaluate_existing_changes_impl(args: argparse.Namespace) -> dict:
         str(entry.get("summary") or output / "change_summary.json")
     ).expanduser().resolve()
     summary = read_json(summary_path) if summary_path.is_file() else {}
+    if getattr(args, '_separate_automatic_evaluation', False):
+        summary_path = output / 'change_summary.json'
     is_current_gt_assisted = (
         str(entry.get('execution_profile') or manifest.get('execution_profile') or summary.get('execution_profile') or '') == 'fast'
         and bool(entry.get('ground_truth_used', summary.get('ground_truth_used', False)))
@@ -3411,6 +3428,8 @@ def _evaluate_existing_changes_impl(args: argparse.Namespace) -> dict:
     if review_truth_metadata:
         metadata['evaluation_source'] = 'manual_reviewed_changes_vs_reviewed_truth'
         metadata['manual_review_truth'] = review_truth_metadata
+    if getattr(args, '_separate_automatic_evaluation', False):
+        metadata['evaluation_source'] = 'fast_automatic_vs_ground_truth'
     metrics_path = output / "evaluation_metrics.csv"
     with metrics_path.open("w", encoding="utf-8-sig", newline="") as file:
         writer = csv.DictWriter(file, fieldnames=list(rows[0].keys()))
@@ -3432,6 +3451,8 @@ def _evaluate_existing_changes_impl(args: argparse.Namespace) -> dict:
             summary["auto_evaluation"]["metadata"]["truth_value_map"] = truth_value_map
     write_json(summary_path, summary)
 
+    if getattr(args, '_separate_automatic_evaluation', False):
+        entry['summary'] = str(summary_path)
     entry["truth"] = str(truth_path)
     entry["truth_type_field"] = original_truth_type_field
     if configured_values:
@@ -3537,6 +3558,8 @@ def evaluate_all_existing_changes(args: argparse.Namespace) -> dict:
             raise ValueError("--truth 必须使用：验证区 前期 后期 真值SHP")
         area, before, after, source = (str(value).strip() for value in values)
         truths[(area, before, after)] = source
+    if getattr(args, 'original_automatic', False):
+        return _evaluate_archived_automatic(args, manifest, truths)
     area_field_configs: dict[str, dict[str, str]] = {}
     for values in getattr(args, "truth_field_config", []) or []:
         if len(values) != 5:
@@ -3602,6 +3625,41 @@ def evaluate_all_existing_changes(args: argparse.Namespace) -> dict:
     }
     emit("stage", stage="批量精度评价", status="complete", completed=completed, total=completed)
     emit("complete", stage="evaluate-all-existing", **result)
+    return result
+
+
+def _evaluate_archived_automatic(args, manifest, truths):
+    analysis = manifest.get('automatic_analysis')
+    if not analysis or not Path(analysis).is_file():
+        raise ValueError('当前任务没有可独立评价的原始自动成果')
+    report = read_json(Path(analysis).with_name('automatic_analysis.json'))
+    entries = [entry for area in report['areas'] for entry in area['changes']
+               if (entry['grid'], entry['before_period'], entry['after_period']) in truths]
+    if not entries:
+        raise ValueError('没有与原始自动变化对匹配的真值')
+    import tempfile
+    target = Path(tempfile.mkdtemp(prefix='evaluation-', dir=Path(analysis).parent))
+    evaluation = {'job_root': str(target), 'execution_profile': 'fast', 'change_results': entries,
+                  'run_id': manifest['run_id'], 'evaluation_enabled': True}
+    for index, entry in enumerate(entries):
+        key = (entry['grid'], entry['before_period'], entry['after_period'])
+        out = target / str(index + 1)
+        out.mkdir()
+        if not Path(entry['layers']['changes']).is_file():
+            raise FileNotFoundError(f'原始自动变化图层缺失：{entry["layers"]["changes"]}')
+        _evaluate_existing_changes_impl(argparse.Namespace(
+            pipeline_manifest=args.pipeline_manifest, _manifest=evaluation, _evaluation_output=out,
+            _separate_automatic_evaluation=True, defer_publish=True, defer_aggregate=True,
+            grid=key[0], before_period=key[1], after_period=key[2], truth=truths[key],
+            validation_area=entry['validation_area'], truth_type_field=args.truth_type_field,
+            evaluation_tolerance=args.evaluation_tolerance,
+            truth_added_value=args.truth_added_value, truth_width_changed_value=args.truth_width_changed_value,
+            truth_removed_value=args.truth_removed_value))
+    aggregate = aggregate_change_evaluations(evaluation, target)
+    result = dict(evaluated_task_count=aggregate['evaluated_task_count'], aggregate_metrics=aggregate.get('json'),
+                  evaluation_source='fast_automatic_vs_ground_truth', status='completed')
+    write_json(Path(analysis).parent / 'latest_automatic_evaluation.json', result)
+    emit('complete', stage='evaluate-all-existing', **result)
     return result
 
 
@@ -4007,6 +4065,7 @@ def _task_input_spec(
 
     return {
         "pipeline_version": PIPELINE_VERSION,
+        "period_order": getattr(args, "period_order", "name"),
         "mode": mode,
         "execution_profile": str(getattr(args, "execution_profile", "full") or "full"),
         "validation_area": (
@@ -4116,9 +4175,11 @@ def dependency_invalidation_plan(prior: dict, current: dict) -> dict:
     )
     changed_pairs = set()
     for grid, periods in current_grids.items():
-        names = sorted((periods or {}).keys(), key=period_sort_key)
+        names = list(periods or {}) if current.get("period_order") == "input" else sorted((periods or {}).keys(), key=period_sort_key)
+        previous_names = list((prior.get("grids") or {}).get(grid) or {})
+        order_changed = current.get("period_order") == "input" and names != previous_names
         for before, after in zip(names, names[1:]):
-            if threshold_changed or truth_changed or (str(grid), str(before)) in changed_periods or (str(grid), str(after)) in changed_periods:
+            if order_changed or threshold_changed or truth_changed or (str(grid), str(before)) in changed_periods or (str(grid), str(after)) in changed_periods:
                 changed_pairs.add((str(grid), str(before), str(after)))
     return {
         "periods": sorted(changed_periods),
@@ -4443,7 +4504,7 @@ def build_preflight_report(
         "warnings": warnings,
         "periods": details,
         "period_orders": {
-            grid: period_order_manifest(periods.keys()) for grid, periods in grids.items()
+            grid: period_order_manifest(periods.keys(), preserve_order=True) for grid, periods in grids.items()
         },
         "checked_at": now_text(),
     }
@@ -4476,10 +4537,12 @@ def _persist_existing_pipeline(manifest: dict, manifest_path: Path, *, temporal_
     manifest.setdefault("output_root", str(output_root))
     publisher = ResultPublisher(output_root, project_root=project_value)
     ready=manifest.get('fast_finalization_state') != 'pending'
-    if ready:
-        publisher.publish_manifest(manifest, source_manifest=manifest_path, temporal_only=temporal_only)
     _write_task_report(manifest, job_root)
     if ready:
+        if manifest.get('automatic_areas') and not manifest.get('automatic_analysis'):
+            from app.automatic_results import publish_analysis
+            publish_analysis(manifest, job_root)
+        publisher.publish_manifest(manifest, source_manifest=manifest_path, temporal_only=temporal_only)
         publisher.publish_reports(job_root)
     _persist_pipeline(manifest, job_root, output_root)
     latest_path = project_layout(output_root, manifest.get("project_root")).latest_pipeline_path
@@ -4505,9 +4568,9 @@ def _manifest_period_plan(manifest: dict) -> dict[str, list[str]]:
     for raw_grid, periods in (spec.get("grids") or {}).items():
         if str(raw_grid) in plan or not isinstance(periods, dict):
             continue
-        plan[str(raw_grid)] = sorted(
+        plan[str(raw_grid)] = (list(map(str, periods)) if spec.get("period_order") == "input" else sorted(
             (str(period) for period in periods), key=period_sort_key,
-        )
+        ))
     if plan:
         return plan
     for entry in manifest.get("period_results", []) or []:
@@ -4798,7 +4861,7 @@ def _rerun_change_entry(manifest: dict, grid: str, before: str, after: str) -> d
             width_change_ratio=float(
                 spec.get("ratio") or old.get("ratio") or 0.2
             ),
-            truth_path=Path(truth_value).expanduser() if truth_value else None,
+            truth_path=Path(truth_value).expanduser() if truth_value and not spec.get('plugin_automatic') else None,
             validation_area=(
                 Path(validation_value) if validation_value else None
             ),
@@ -4904,11 +4967,18 @@ def _finalize_fast_manifest(manifest: dict, job_root: Path, *, cached_roads=Fals
         write_json(Path(entry['summary']),entry)
     # All final products exist before any evaluation can fail.
     manifest['fast_finalization_state']='completed'
+    if manifest.get('input_spec', {}).get('plugin_automatic'):
+        from app.automatic_results import archive_areas
+        dirty = {e['grid'] for e in manifest.get('change_results', []) if id(e) in pending
+                 or e['grid'] not in manifest.get('automatic_areas', {})}
+        if dirty:
+            archive_areas(manifest, dirty)
+            manifest.pop('automatic_analysis', None)
     for entry in manifest.get('change_results',[]):
         if id(entry) not in evaluation_pending:continue
         truth,area,field=_manifest_change_context(manifest,str(entry.get('grid','pair')),
             str(entry['before_period']),str(entry['after_period']),entry)
-        if not truth:
+        if not truth or manifest.get('evaluation_enabled') is False:
             (Path(entry['output'])/'evaluation_metrics.csv').unlink(missing_ok=True)
             entry['evaluation_state']='skipped_no_truth'
             entry.pop('evaluation_stale',None)
@@ -5339,7 +5409,8 @@ def run_all(args: argparse.Namespace) -> dict:
     specification and skips only outputs that still pass completeness checks.
     """
     current_started = time.monotonic()
-    if getattr(args, 'resume', False) and not any(getattr(args, k, False) for k in ('preflight_only', 'data_check_only')):
+    plugin_automatic = bool(getattr(args, 'plugin_automatic', False))
+    if getattr(args, 'resume', False) and not any(getattr(args, k, False) for k in ('preflight_only', 'data_check_only', 'plugin_automatic')):
         # Continuing a saved task means finishing its frozen products, not
         # upgrading completed inference because this program has changed.
         from app.temporal_recovery import validate_cached_inputs, run_temporal
@@ -5365,6 +5436,11 @@ def run_all(args: argparse.Namespace) -> dict:
     execution_profile = str(getattr(args, "execution_profile", "full") or "full").casefold()
     if execution_profile not in {"full", "fast"}:
         raise ValueError("--execution-profile 必须是 full 或 fast")
+    gate = bool(getattr(args, 'plugin_preflight_gate', False))
+    if gate:
+        emit('pipeline', stage='运行环境预检', status='running')
+        check_runtime_environment(args, Path(args.output_root).expanduser().resolve())
+        emit('pipeline', stage='空间与有效覆盖预检', status='running')
     validation_area: str | dict[str, str] = ""
     truth_by_pair: dict[tuple, Path] = {}
     source_root = None
@@ -5379,7 +5455,8 @@ def run_all(args: argparse.Namespace) -> dict:
         source_root = Path(source_value).expanduser().resolve()
         grids = discover_grid_periods(source_root)
     grids = {
-        grid: dict(sorted(periods.items(), key=lambda pair: period_sort_key(pair[0])))
+        grid: (dict(periods) if getattr(args, "period_order", "name") == "input" else
+               dict(sorted(periods.items(), key=lambda pair: period_sort_key(pair[0]))))
         for grid, periods in grids.items()
     }
     output_root = Path(args.output_root).expanduser().resolve()
@@ -5394,7 +5471,12 @@ def run_all(args: argparse.Namespace) -> dict:
         report["total"] = 1
         emit("complete", stage="data-check" if data_check_only else "preflight", **report)
         return report
-    if bool(getattr(args, "runtime_preflight", False)):
+    if gate:
+        from app.preflight_gate import await_preflight_approval
+        await_preflight_approval(args, grids, validation_area, truth_by_pair, output_root,
+                                 build_preflight_report, listed_rasters, emit)
+    updating = bool(getattr(args, 'plugin_update', False))
+    if bool(getattr(args, "runtime_preflight", False)) and not gate:
         emit("pipeline", stage="运行前检查", status="running", completed=0, total=1)
         data_report = build_preflight_report(
             mode, grids, validation_area, truth_by_pair, output_root,
@@ -5413,10 +5495,18 @@ def run_all(args: argparse.Namespace) -> dict:
     resume = bool(getattr(args, "resume", False))
     job_root = _resolve_full_run_job_root(layout, run_id, resume=resume)
     continue_on_error = bool(getattr(args, "continue_on_error", False))
-    if job_root.exists() and not resume:
+    if job_root.exists() and not resume and not (plugin_automatic and job_root.is_dir() and not any(job_root.iterdir())):
         raise FileExistsError(f"任务目录已存在：{job_root}。如需继续，请使用 --resume。")
 
     input_spec = _task_input_spec(mode, grids, validation_area, truth_by_pair, args)
+    if plugin_automatic:
+        from app.preflight_gate import input_stamps
+        input_spec['plugin_automatic'] = True
+        input_spec['area_input_stamps'] = {
+            grid: {key: list(stamp) for key, stamp in input_stamps(
+                {grid: periods}, {grid: validation_area[grid]}, {}, listed_rasters).items()}
+            for grid, periods in grids.items()
+        }
     prior = {}
     state_path = job_root / "job_state.json"
     invalidation = {"periods": [], "changes": [], "threshold_changed": False, "truth_changed": False, "reuse_all": False}
@@ -5425,6 +5515,9 @@ def run_all(args: argparse.Namespace) -> dict:
             state_path, run_id, job_root, layout=layout, output_root=output_root,
         )
         _validate_resume_execution_profile(prior, execution_profile)
+        frozen_stamps = prior.get('input_spec', {}).get('area_input_stamps')
+        if plugin_automatic and not updating and frozen_stamps and frozen_stamps != input_spec['area_input_stamps']:
+            raise ValueError('原任务的影像、清单或处理范围已发生变化，请通过更新成果重新预检')
         batch_repair = repair_task_batch_lists(job_root)
         marker_repair = relocate_task_image_markers(_io_path(job_root))
         if batch_repair.modified_lists:
@@ -5453,6 +5546,23 @@ def run_all(args: argparse.Namespace) -> dict:
             # A storage-layout upgrade alone must not invalidate completed inference.
             comparison_input_spec["pipeline_version"] = input_spec.get("pipeline_version")
         invalidation = dependency_invalidation_plan(comparison_input_spec, input_spec)
+        if updating and plugin_automatic and invalidation['truth_changed']:
+            old_truths, new_truths = prior_input_spec.get('truths', {}), input_spec['truths']
+            field_changed = prior_input_spec.get('truth_type_field') != input_spec['truth_type_field']
+            for entry in prior.get('change_results', []):
+                key = '\0'.join(str(entry[field]) for field in ('grid', 'before_period', 'after_period'))
+                if field_changed or old_truths.get(key) != new_truths.get(key):
+                    entry['evaluation_state'] = 'stale'
+        if updating and plugin_automatic:
+            from app.task_manager import plugin_update_areas
+            invalid_areas = plugin_update_areas(prior_input_spec, input_spec, args.irmad_reference)
+            invalidation['periods'] = [(grid, period) for grid, periods in grids.items()
+                                       if grid in invalid_areas for period in periods]
+            invalidation['changes'] = [(grid, before, after) for grid, periods in grids.items()
+                                       if grid in invalid_areas or invalidation['threshold_changed']
+                                       for before, after in zip(periods, list(periods)[1:])]
+        else:
+            invalid_areas = set()
         _refresh_resume_external_paths(
             prior, grids=grids, validation_area=validation_area,
             truth_by_pair=truth_by_pair, source_root=source_root,
@@ -5461,7 +5571,7 @@ def run_all(args: argparse.Namespace) -> dict:
         _refresh_relocated_runtime_metadata(job_root, args)
     layout.ensure_project_directories()
     if not resume:
-        job_root.mkdir(parents=True, exist_ok=False)
+        job_root.mkdir(parents=True, exist_ok=plugin_automatic)
 
     from engine.fast2_compensation import Fast2CompensationConfig, cache_matches
     compensation = Fast2CompensationConfig.resolve(getattr(args,'fast2_compensation',None)
@@ -5486,6 +5596,7 @@ def run_all(args: argparse.Namespace) -> dict:
                          if key in radiometric_ids and not extraction_matches(entry,radiometric_ids[key])}
     frozen_periods = {
         key for key, entry in raw_prior_periods.items() if key not in radiometric_invalid
+        and (not updating or key[0] not in invalid_areas)
         and _period_result_ready(entry, require_current_network=True)
     }
     invalid_periods = {
@@ -5499,6 +5610,8 @@ def run_all(args: argparse.Namespace) -> dict:
         or (tuple(value)[0], tuple(value)[1]) in invalid_periods
         or (tuple(value)[0], tuple(value)[2]) in invalid_periods
     }
+    if updating:
+        invalid_changes.update(map(tuple, invalidation['changes']))
     if execution_profile == "fast":
         # Apply implementation invalidation before the whole-task reuse shortcut,
         # not only in the per-pair loop. Keep completed extraction caches intact.
@@ -5537,7 +5650,8 @@ def run_all(args: argparse.Namespace) -> dict:
         for grid, periods in grids.items()
         for before, after in zip(list(periods), list(periods)[1:])
     }
-    expected_temporal_grids = {str(grid) for grid in grids}
+    expected_temporal_grids = {str(grid) for grid, periods in grids.items()
+                               if not plugin_automatic or len(periods) >= 3}
     prior_temporal = {
         str(entry.get("grid")): entry
         for entry in prior.get("temporal_results", []) if isinstance(entry, dict)
@@ -5558,7 +5672,7 @@ def run_all(args: argparse.Namespace) -> dict:
         resume and invalidation["reuse_all"]
         and periods_ready and changes_ready and temporal_ready
     )
-    if resume and invalidation["reuse_all"] and prior.get("status") in {"completed", "completed_with_errors"}:
+    if resume and not updating and invalidation["reuse_all"] and prior.get("status") in {"completed", "completed_with_errors"}:
         if periods_ready and changes_ready and temporal_ready and (execution_profile != "fast" or prior.get("fast_finalization_state") == "completed"):
             prior["attempt"] = int(prior.get("attempt", 0) or 0) + 1
             prior["resumed_at"] = now_text()
@@ -5607,7 +5721,8 @@ def run_all(args: argparse.Namespace) -> dict:
         "road_extraction_source": "samroad_fast" if execution_profile == "fast" else "samroad",
         "surface_source": "probability_fast" if execution_profile == "fast" else "sam_molra",
         "width_source": "fast_measured" if execution_profile == "fast" else "full_measured",
-        "change_source": fast_change_source if execution_profile == "fast" else "automatic_detection",
+        "change_source": ("fast_automatic" if plugin_automatic else fast_change_source)
+                         if execution_profile == "fast" else "automatic_detection",
         "source_root": str(source_root) if source_root is not None else "",
         "validation_area": (
             next(iter(validation_area.values())) if isinstance(validation_area, dict) and len(validation_area) == 1
@@ -5634,7 +5749,7 @@ def run_all(args: argparse.Namespace) -> dict:
         "resumed_at": now_text() if resume else None,
         "grid_count": len(grids),
         "period_orders": {
-            grid: period_order_manifest(periods.keys()) for grid, periods in grids.items()
+            grid: period_order_manifest(periods.keys(), preserve_order=True) for grid, periods in grids.items()
         },
         "planned_period_count": planned_period_count,
         "planned_change_count": planned_change_count,
@@ -5648,6 +5763,25 @@ def run_all(args: argparse.Namespace) -> dict:
         "failure_history": list(prior.get("failure_history", [])) + list(prior.get("failures", [])),
     }
     _invalidate_fast_finalization(manifest)
+    if plugin_automatic:
+        manifest['automatic_areas'] = {grid: value for grid, value in prior.get('automatic_areas', {}).items()
+                                       if grid in grids}
+        if prior.get('automatic_analysis'):
+            manifest['automatic_analysis'] = prior['automatic_analysis']
+        if updating:
+            manifest['pending_publication_areas'] = sorted(
+                invalid_areas | {grid for grid, _, _ in invalid_changes})
+        elif 'pending_publication_areas' in prior:
+            manifest['pending_publication_areas'] = prior['pending_publication_areas']
+        if 'pending_publication_areas' in manifest:
+            manifest['temporal_results'] = [
+                entry for grid, entry in prior_temporal.items()
+                if grid in expected_temporal_grids and grid not in manifest['pending_publication_areas']
+                and _temporal_result_ready(entry)
+            ]
+        # Reuse the existing final roads and reviewed changes for unaffected areas.
+        manifest['final_period_results'] = [p for p in prior.get('final_period_results', [])
+                                            if (p['grid'], p['period']) in prior_periods]
     _persist_pipeline(manifest, job_root, output_root)
 
     def update_elapsed() -> float:
@@ -5785,7 +5919,7 @@ def run_all(args: argparse.Namespace) -> dict:
                                 return None
                             g,p,s = following
                             target = workspace_for(job_root/'grids'/clean_name(g)/'periods'/clean_name(p),radiometric_ids[(g,p)])
-                            if not (resume and _prepared_workspace_complete(target)):
+                            if not (resume and (g,p) not in invalid_periods and _prepared_workspace_complete(target)):
                                 prepare(argparse.Namespace(source=str(analysis_sources.get(f'{g}\0{p}',s)), workspace=str(target),
                                     radiometric_identity=radiometric_ids[(g,p)],
                                     radiometric_preprocessing=radiometric_metadata.get((g,p),{'config':irmad_configuration(False)})))
@@ -5921,7 +6055,8 @@ def run_all(args: argparse.Namespace) -> dict:
                             width_change_absolute=float(args.absolute),
                             width_change_ratio=float(args.ratio),
                             truth_path=(
-                                Path(truth_value) if truth_value else None
+                                Path(truth_value) if truth_value and not plugin_automatic
+                                and not getattr(args, 'no_evaluation', False) else None
                             ),
                             validation_area=(
                                 Path(validation_value) if validation_value else None
@@ -5952,6 +6087,8 @@ def run_all(args: argparse.Namespace) -> dict:
                         "absolute": str(args.absolute), "ratio": str(args.ratio),
                         "tolerance": str(args.tolerance), **result,
                     }
+                    if plugin_automatic:
+                        entry['truth'] = truth_value
                     entry["elapsed_seconds"] = elapsed_seconds(unit_started)
                     manifest["change_results"].append(entry)
                     published = {} if execution_profile == "fast" else ResultPublisher(output_root).publish_change(
@@ -5979,8 +6116,9 @@ def run_all(args: argparse.Namespace) -> dict:
         manifest["period_count"] = len(manifest["period_results"])
         manifest["change_count"] = len(manifest["change_results"])
         temporal_started = time.monotonic()
+        final_stage = "自动成果固化" if plugin_automatic and not expected_temporal_grids else "长时序道路汇总"
         emit(
-            "pipeline", stage="长时序道路汇总", status="running",
+            "pipeline", stage=final_stage, status="running",
             completed=total_work, total=total_work,
         )
         if execution_profile == "fast":
@@ -5998,7 +6136,7 @@ def run_all(args: argparse.Namespace) -> dict:
             for entry in manifest["temporal_results"]:
                 entry["elapsed_seconds"] = elapsed_seconds(temporal_started)
         emit(
-            "pipeline", stage="长时序道路汇总", status="complete",
+            "pipeline", stage=final_stage, status="complete",
             temporal_grid_count=len(manifest["temporal_results"]),
             completed=total_work, total=total_work,
         )
@@ -6013,9 +6151,14 @@ def run_all(args: argparse.Namespace) -> dict:
         else:
             aggregate_change_evaluations(manifest, job_root)
         publisher = ResultPublisher(output_root)
-        publisher.publish_manifest(
-            manifest, source_manifest=job_root / "pipeline_result.json",
-        )
+        _write_task_report(manifest, job_root)
+        if plugin_automatic and (updating or not manifest.get('automatic_analysis')):
+            from app.automatic_results import publish_analysis
+            publish_analysis(manifest, job_root)
+        updated = manifest.get('pending_publication_areas')
+        publisher.publish_manifest(manifest, source_manifest=job_root / "pipeline_result.json",
+                                   updated_areas=set(updated) if updated is not None else None)
+        manifest.pop('pending_publication_areas', None)
         _write_task_report(manifest, job_root)
         publisher.publish_reports(job_root)
         _persist_pipeline(manifest, job_root, output_root)
@@ -6121,6 +6264,7 @@ def parser() -> argparse.ArgumentParser:
     a.add_argument("--truth-removed-value", default="")
     a.add_argument("--evaluation-tolerance", type=float, default=5.0)
     a = sub.add_parser("evaluate-all-existing", help="评价已有任务的全部验证区和相邻期变化，并汇总总精度")
+    a.add_argument("--original-automatic", action="store_true", help="独立评价保存的原始自动成果")
     a.add_argument("--pipeline-manifest", required=True)
     a.add_argument("--truth", action="append", nargs=4, metavar=("AREA", "BEFORE", "AFTER", "SHP"), default=[])
     a.add_argument(
@@ -6133,6 +6277,7 @@ def parser() -> argparse.ArgumentParser:
     a.add_argument("--truth-removed-value", default="")
     a.add_argument("--evaluation-tolerance", type=float, default=5.0)
     a = sub.add_parser("all", help="验证模式默认按显式期次运行；格网模式保留旧布局扫描")
+    a.add_argument("--period-order", choices=["name", "input"], default="name", help="期次按名称排序或按 --period 输入顺序")
     a.add_argument("--mode", choices=["validation", "grid"], default="validation")
     a.add_argument("--execution-profile", choices=["full", "fast"], default="full")
     a.add_argument(
@@ -6160,6 +6305,8 @@ def parser() -> argparse.ArgumentParser:
     a.add_argument("--continue-on-error", action="store_true", help="单个格网/期次失败后继续处理其他任务")
     a.add_argument("--preflight-only", action="store_true", help="只检查输入规模、空间参考和磁盘风险，不创建任务")
     a.add_argument("--data-check-only", action="store_true", help="只检查项目数据，不检查模型、设备、输出空间")
+    a.add_argument('--plugin-preflight-gate', action='store_true', help=argparse.SUPPRESS)
+    a.add_argument('--plugin-automatic', action='store_true', help=argparse.SUPPRESS)
     a.add_argument("--runtime-preflight", action="store_true", help="完整流程开始前同时检查运行环境和输出空间")
     a.add_argument("--absolute", default="2.0"); a.add_argument("--ratio", default="0.2"); a.add_argument("--tolerance", default="3.0")
     for command in ('all','extract-project-period','extract-project-all'):

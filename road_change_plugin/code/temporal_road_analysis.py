@@ -2,7 +2,7 @@ from __future__ import annotations
 
 """Build cross-period road lifecycle Shapefiles from a pipeline manifest.
 
-The module deliberately writes only ESRI Shapefile products.  ``road_life``
+The module writes Shapefiles and a queryable SQLite entity database. ``road_life``
 is the one-row-per-road wide table intended for direct GIS inspection, while
 ``road_obs`` and ``road_event`` retain normalized temporal detail.
 """
@@ -767,9 +767,16 @@ def build_temporal_grid(
     width_ratio: float = 0.1,
     *,
     reuse_observations: dict | None = None,
+    period_order: list[str] | None = None,
     progress=None,
 ) -> dict:
-    period_entries = sorted(period_entries, key=lambda item: natural_key(str(item["period"])))
+    if period_order:
+        order = {name: index for index, name in enumerate(period_order)}
+        if any(str(item['period']) not in order for item in period_entries):
+            raise ValueError('长时序成果期次不在已保存的处理顺序中')
+        period_entries = sorted(period_entries, key=lambda item: order[str(item['period'])])
+    else:
+        period_entries = sorted(period_entries, key=lambda item: natural_key(str(item["period"])))
     if len(period_entries) < 2:
         raise ValueError(f"{grid_name} 至少需要两个完整期次才能生成长时序成果")
     paths = [Path(str(item.get("centerlines", ""))).expanduser() for item in period_entries]
@@ -894,6 +901,10 @@ def build_temporal_grid(
         "review_count": 0,
         "qa_count": sum(row.get('qa_state')=='low_confidence' for row in observations),
     }
+    from app.road_entity_export import build_database
+    report('正在导出道路实体数据库…')
+    result['entity_database'] = str(build_database([result], output_dir / 'road_entities.sqlite',
+                                                  period_orders={str(grid_name): periods}))
     return result
 
 
@@ -911,8 +922,9 @@ def build_from_manifest(manifest: dict, job_root: Path | None = None) -> list[di
     absolute = float(manifest.get("input_spec", {}).get("absolute", manifest.get("absolute", 1.0)) or 1.0)
     ratio = float(manifest.get("input_spec", {}).get("ratio", manifest.get("ratio", 0.1)) or 0.1)
     results = []
+    minimum_periods = 3 if manifest.get('input_spec', {}).get('plugin_automatic') else 2
     for grid_name, entries in sorted(period_by_grid.items(), key=lambda item: natural_key(item[0])):
-        if len(entries) < 2:
+        if len(entries) < minimum_periods:
             continue
         centerline_paths = [Path(str(entry.get("centerlines", ""))) for entry in entries]
         missing = [
@@ -934,6 +946,7 @@ def build_from_manifest(manifest: dict, job_root: Path | None = None) -> list[di
         output_dir = root / "grids" / clean_name(grid_name) / "05_长时序成果"
         results.append(build_temporal_grid(
             grid_name, entries, change_by_grid.get(grid_name, []), output_dir,
+            period_order=(manifest.get('period_orders', {}).get(grid_name) or {}).get('period_order'),
             tolerance=tolerance, width_absolute=absolute, width_ratio=ratio,
         ))
     return results

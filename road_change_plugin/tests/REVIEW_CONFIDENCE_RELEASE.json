@@ -1,0 +1,24 @@
+{
+  "status": "packaged_and_verified",
+  "path": "C:\\Users\\zhoum\\geesing\\sam_road_change\\road_change_plugin\\dist\\road_change_plugin-windows-x64-portable-review-confidence-20261103.zip",
+  "sha256": "c3f2d7dd68ee736c1bc608e2564deaf4fe6498b88ea8ae0eadf1c627cd2ecd1a",
+  "size_bytes": 85299920,
+  "auto_revision": "fast2_evidence_v16_review_confidence_strict",
+  "grade_version": 2,
+  "package_matches_benchmark_source": true,
+  "backend_snapshot_files": 153,
+  "build_interpreter": "gui_env/python.exe (Python 3.14.3)",
+  "checks": [
+    "ZIP CRC",
+    "all portable manifest hashes",
+    "153 backend snapshot hashes",
+    "Chinese and space path extraction",
+    "offscreen Qt event loop",
+    "native Windows BAT --check",
+    "benchmark production source hashes"
+  ],
+  "tests_current": 64,
+  "models_and_backend_runtime_included": false,
+  "original_reference_projects_unchanged": true,
+  "earlier_build_attempt": "Python3.10 lacked hashlib.file_digest; completed with existing GUI Python3.14 without production changes"
+}

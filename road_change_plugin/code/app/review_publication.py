@@ -174,18 +174,20 @@ def publish_review(session, version, record, progress):
     entry['road_change'] = str(preview)
     entry['previews'] = {'change': str(preview)}
 
-    progress('正在更新本区域的长时序变化和统计…')
-    temporal_dir = version / 'temporal'
-    temporal_dir.mkdir()
-    previous = next((t for t in manifest.get('temporal_results', []) if str(t.get('grid')) == grid), {})
     spec = manifest.get('input_spec') or {}
-    temporal = build_temporal_grid(grid, periods,
-        [e for e in manifest['change_results'] if str(e.get('grid')) == grid], temporal_dir,
-        tolerance=float(spec.get('tolerance') or 3), width_absolute=float(spec.get('absolute') or 1),
-        width_ratio=float(spec.get('ratio') or .1),
-        reuse_observations=previous or None, progress=progress)
-    temporal['execution_profile'] = manifest.get('execution_profile', 'fast')
-    manifest['temporal_results'] = [t for t in manifest.get('temporal_results', []) if str(t.get('grid')) != grid] + [temporal]
+    temporal = None
+    if len(periods) >= (3 if spec.get('plugin_automatic') else 2):
+        progress('正在更新本区域的长时序变化和统计…')
+        temporal_dir = version / 'temporal'
+        temporal_dir.mkdir()
+        previous = next((t for t in manifest.get('temporal_results', []) if str(t.get('grid')) == grid), {})
+        temporal = build_temporal_grid(grid, periods,
+            [e for e in manifest['change_results'] if str(e.get('grid')) == grid], temporal_dir,
+            tolerance=float(spec.get('tolerance') or 3), width_absolute=float(spec.get('absolute') or 1),
+            width_ratio=float(spec.get('ratio') or .1),
+            reuse_observations=previous or None, progress=progress)
+        temporal['execution_profile'] = manifest.get('execution_profile', 'fast')
+        manifest['temporal_results'] = [t for t in manifest.get('temporal_results', []) if str(t.get('grid')) != grid] + [temporal]
 
     truth, area, field = pipeline._manifest_change_context(manifest, grid, before, after, entry)
     if truth:
@@ -219,7 +221,8 @@ def publish_review(session, version, record, progress):
         publisher.index = read_json(existing_index)
     entry['published'] = publisher.publish_change(grid, before, after, entry, save=False)
     published_source = Path(entry['published']['changes'])
-    temporal['published'] = publisher.publish_temporal(grid, temporal, save=False)
+    if temporal:
+        temporal['published'] = publisher.publish_temporal(grid, temporal, save=False)
     areas = list(publisher.index.get('areas', {}))
     publisher.publish_evaluation(areas, summary, save=False, within_changes=True)
     # Publish summaries at their established work paths too, so all readers agree.
@@ -232,7 +235,7 @@ def publish_review(session, version, record, progress):
     from .change_review import source_signature
     # Use publish_change's actual path (safe_name may normalize a period name).
     entry['manual_review']['published_signature'] = source_signature(published_source, session.inputs)
-    record.update(evaluation=entry['evaluation_state'], temporal_updated=True,
+    record.update(evaluation=entry['evaluation_state'], temporal_updated=bool(temporal),
                   published_signature=entry['manual_review']['published_signature'])
     write_json(version / 'review.json', record)
     # The final summary contains updated counts, decisions and newly evaluated metrics.
@@ -277,5 +280,5 @@ def publish_review(session, version, record, progress):
     session.assert_current()
     commit_publication(project, version, files)
     return dict(path=entry['published']['changes'], counts=record['counts'],
-                evaluation_state=entry['evaluation_state'], temporal_updated=True,
+                evaluation_state=entry['evaluation_state'], temporal_updated=bool(temporal),
                 original=str(original), published_signature=entry['manual_review']['published_signature'])

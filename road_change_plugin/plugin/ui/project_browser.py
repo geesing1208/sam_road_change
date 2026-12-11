@@ -30,12 +30,33 @@ def read_object(path):
     return value
 
 
-def pairs(periods):
+def ordered_periods(periods, mode='name'):
+    if mode == 'input':
+        return list(periods)
+    return sorted(periods, key=lambda row: (natural(row[0]), natural(row[1])))
+
+
+def pairs(periods, mode='name'):
     result = []
     for area in sorted({row[0] for row in periods}, key=natural):
-        names = sorted({r[1] for r in periods if r[0] == area}, key=natural)
+        names = list(dict.fromkeys(r[1] for r in ordered_periods(periods, mode) if r[0] == area))
         result.extend((area, a, b) for a, b in zip(names, names[1:]))
     return result
+
+
+def display_source(model, area, period, source):
+    """Return the user's source only while it still matches this backend list."""
+    record = model.get('config', {}).get('period_sources', {}).get(area, {}).get(period, {})
+    root = Path(model.get('root') or '.')
+    old_root = Path(str(model.get('config', {}).get('project_root') or root))
+    def located(value):
+        path = Path(value)
+        if path.is_absolute() and old_root.is_absolute() and path.is_relative_to(old_root):
+            path = root / path.relative_to(old_root)
+        return str(resolve(str(path), root))
+    if record and '\n' not in source and located(record.get('manifest', '')) == located(source):
+        return '\n'.join(located(value) for value in record.get('paths', [])) or source
+    return source
 
 
 def current_project(root, output=None):
@@ -52,6 +73,7 @@ def scan_project(directory):
     if config_path.is_file():
         config = read_object(config_path)
         model["config"] = config
+        model["period_order"] = config.get("period_order", "name")
         model["area_irmad_references"]=dict(config.get("area_irmad_references") or {})
         model['input_packages'] = config.get('input_packages', [])
         old_root = Path(str(config.get("project_root", ".")))
@@ -80,16 +102,20 @@ def scan_project(directory):
         def collect(parent, nested):
             boundary = named(parent, "01_", {"validation", "validation_area", "验证区"})
             imagery = named(parent, "02_", {"images", "imagery", "影像"})
-            if boundary is None or imagery is None:
+            if imagery is None:
                 return False
-            bounds = sorted((p for p in boundary.iterdir() if p.suffix.lower() == ".shp"), key=lambda p: natural(p.stem))
-            if nested and len(bounds) != 1:
-                model["issues"].append(f"{parent.name} 的验证区 SHP 数量不是 1，请修正")
+            bounds = sorted((p for p in boundary.iterdir() if p.suffix.lower() == ".shp"),
+                            key=lambda p: natural(p.stem)) if boundary else []
+            rows = sorted((p for p in imagery.iterdir() if p.is_file() and p.suffix.lower() in RASTER_SUFFIXES | {'.txt'}),
+                          key=lambda p: natural(p.stem))
+            if not rows:
+                return False
+            listed = {p.stem.casefold() for p in rows if p.suffix.lower() == '.txt'}
+            rows = [p for p in rows if p.suffix.lower() == '.txt' or p.stem.casefold() not in listed]
             truth = named(parent, "03_", {"truth", "ground_truth", "变化真值", "gt"})
-            for shp in bounds:
-                area = parent.name if nested and len(bounds) == 1 else shp.stem
-                model["areas"].append([area, str(shp)])
-                rows = sorted((p for p in imagery.iterdir() if p.suffix.lower() == ".txt"), key=lambda p: natural(p.stem))
+            for shp in bounds or [None]:
+                area = parent.name if len(bounds) <= 1 and (nested or shp is None) else shp.stem
+                model["areas"].append([area, str(shp) if shp else ''])
                 model["periods"] += [[area, p.stem, str(p)] for p in rows]
                 truths = {}
                 if truth:
@@ -107,7 +133,7 @@ def scan_project(directory):
                 if child.is_dir() and child.name not in EXCLUDED and not child.name.startswith(".") and not child.is_symlink() and not (child / 'project_config.json').is_file():
                     collect(child, True)
     if not model["areas"] and 'validation_areas' not in model['config']:
-        model["issues"].append("未识别到验证区。支持项目配置，或 01_验证区 / 02_影像 / 03_变化真值 目录。")
+        model["issues"].append("未识别到影像期次。请配置影像或选择包含 02_影像 的项目目录。")
     model["current"] = current_project(root, model["output"])
     return model
 
@@ -115,7 +141,7 @@ def scan_project(directory):
 def check_files(model):
     """Shallow input-file checks only. Spatial validation belongs to backend."""
     issues = []
-    expected = set(pairs(model["periods"]))
+    expected = set(pairs(model["periods"], model.get("period_order", "name")))
     names = [r[0] for r in model["areas"]]
     if not names:
         issues.append('请添加验证区，并为每个区域配置至少两个影像期次')
@@ -123,13 +149,12 @@ def check_files(model):
         issues.append("区域名称为空或重复，请修正")
     for name in names:
         rows = [r for r in model["periods"] if r[0] == name]
-        reference = model.get("area_irmad_references", {}).get(name)
-        if reference and reference not in {r[1] for r in rows}:
-            issues.append(f"{name}：参考期不存在，请重新选择参考期")
         if len(rows) < 2 or len({r[1] for r in rows}) != len(rows):
             issues.append(f"{name} 需要至少两个不同期次")
     for kind, rows in (("验证区", model["areas"]), ("影像清单", model["periods"]), ("真值数据", model["truths"])):
         for row in rows:
+            if kind in {'验证区', '真值数据'} and not str(row[-1]).strip():
+                continue  # Empty means current periods' common valid coverage, resolved by GIS backend.
             path = Path(row[-1])
             label = " / ".join(row[:-1])
             if row[0] not in names:
@@ -169,6 +194,7 @@ def save_configuration(model, settings):
     root = Path(model["root"])
     target = root / "project_config.json"
     config = read_object(target) if target.is_file() else {}
+    originals = {(a, p): display_source(model, a, p, f) for a, p, f in model["periods"]}
     model = prepare_image_lists(model)
     def portable(value):
         if not str(value).strip():
@@ -181,6 +207,14 @@ def save_configuration(model, settings):
                   area_truths=[[a, b, c, portable(p)] for a, b, c, p in model["truths"]],
                   area_irmad_references=model["area_irmad_references"],
                   plugin_processing_parameters=settings)
+    if model.get("period_order") == "input":
+        config["period_order"] = "input"
+    config['period_sources'] = {}
+    for area, period, manifest in model['periods']:
+        paths = [value.strip() for value in originals[(area, period)].splitlines() if value.strip()]
+        config['period_sources'].setdefault(area, {})[period] = dict(
+            kind='list' if len(paths) == 1 and Path(paths[0]).suffix.lower() == '.txt' else 'images',
+            paths=[portable(value) for value in paths], manifest=portable(manifest))
     if 'input_packages' in model:
         config['input_packages'] = model['input_packages']
     if 'automatic_reference_selections' in model:

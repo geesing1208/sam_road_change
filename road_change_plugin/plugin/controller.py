@@ -2,7 +2,7 @@
 import json
 import re
 from pathlib import Path
-from PySide6.QtCore import QLockFile
+from PySide6.QtCore import QLockFile, Signal
 from .runner import ROOT, Runner
 from .signals import TaskSignals
 from .result_parser import read_results, formal_results
@@ -12,6 +12,8 @@ from .production_policy import task_arguments, configuration, check_existing_tas
 
 
 class Controller(TaskSignals):
+    preflight_ready = Signal(dict)
+    preflight_committed = Signal(dict)
     def __init__(self, parent=None):
         super().__init__(parent)
         self.runner = Runner(self)
@@ -19,7 +21,9 @@ class Controller(TaskSignals):
         self.review.updated.connect(self._review_updated)
         self.project_state = None
         self._project_lock = None
+        self._pending_preflight = None
         self._package_cancel = None
+        self.runner.task_progress.connect(self._preflight_progress)
         self.runner.task_finished.connect(self._completed)
         self.runner.task_failed.connect(self._operation_failed)
         for name in ('task_started', 'task_progress', 'task_log', 'result_ready'):
@@ -72,6 +76,22 @@ class Controller(TaskSignals):
         finally:
             lock.unlock()
 
+    def export_road_entities(self, manifest, output, grid='', road_id='', evidence=''):
+        import subprocess
+        command = [str(self.runner.python_path()), str(ROOT / 'code/app/road_entity_export.py'),
+                   '--pipeline-manifest', str(manifest), '--output', str(output)]
+        if grid and road_id:
+            command += ['--grid', grid, '--road-id', road_id]
+        if evidence:
+            command += ['--reference-evidence', evidence]
+        environment = self.runner.environment()
+        process = subprocess.run(command, capture_output=True, text=True, encoding='utf-8',
+            env={key: environment.value(key) for key in environment.keys()},
+            creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        if process.returncode:
+            raise ValueError((process.stderr or process.stdout)[-2500:])
+        return json.loads(process.stdout.strip().splitlines()[-1])
+
     def build_command(self, action, data):
         if action != "all":
             manifest = self.input_file(data.get("manifest", ""), ".json")
@@ -91,7 +111,7 @@ class Controller(TaskSignals):
                     args += ['--grid', scope['grid']]
                 return task_arguments(args)
             if action == "evaluate-all-existing":
-                args = [action, "--pipeline-manifest", manifest]
+                args = [action, "--pipeline-manifest", manifest, "--original-automatic"]
                 for row in data.get("truths", []):
                     args += ["--truth", *row[:3], self.input_file(row[3], ".shp")]
                 if data.get("truth_type_field", "").strip():
@@ -113,13 +133,17 @@ class Controller(TaskSignals):
             return task_arguments(args)
         areas, periods = data.get("areas", []), data.get("periods", [])
         if not areas:
-            raise ValueError("请添加至少一个验证区 SHP")
+            raise ValueError("请添加至少一个区域")
         names = [r[0].strip() for r in areas]
         if any(not n for n in names) or len(set(names)) != len(names):
             raise ValueError("区域名称不能为空或重复")
         args = ["all", "--mode", "validation", "--execution-profile", "fast"]
+        if not data.get('resume') or data.get('plugin_automatic'):
+            args.append("--plugin-automatic")
+        if data.get("period_order") == "input":
+            args += ["--period-order", "input"]
         for name, area in areas:
-            args += ["--validation-area", name, self.input_file(area, ".shp")]
+            args += ["--validation-area", name, self.input_file(area, ".shp") if str(area).strip() else ""]
             rows = [r for r in periods if r[0] == name]
             if len(rows) < 2 or len({r[1] for r in rows}) != len(rows) or any(not r[1].strip() for r in rows):
                 raise ValueError(f"{name} 至少需要两个不重复期次及影像 TXT")
@@ -128,10 +152,12 @@ class Controller(TaskSignals):
         if any(r[0] not in names for r in periods):
             raise ValueError("影像期次引用了不存在的区域")
         for row in data.get("truths", []):
+            if not str(row[3]).strip():
+                continue
             if row[0] not in names:
                 raise ValueError("真值引用了不存在的区域")
             args += ["--truth", *row[:3], self.input_file(row[3], ".shp")]
-        if not data.get("evaluate", False):
+        if not any(str(row[3]).strip() for row in data.get("truths", [])):
             args.append("--no-evaluation")
         if not data.get("output", "").strip():
             raise ValueError("请选择成果输出目录")
@@ -156,11 +182,94 @@ class Controller(TaskSignals):
         if data.get("truth_type_field", "").strip():
             args += ["--truth-type-field", data["truth_type_field"].strip()]
         references=data.get('area_irmad_references',{})
-        for name in names:
-            if references.get(name) not in [r[1] for r in periods if r[0]==name]:
-                raise ValueError(f'{name} 请先检查数据以自动选择参考期，或手动指定已有期次')
         args += ['--irmad-reference',json.dumps(references,ensure_ascii=False)]
+        if data.get('_preflight_gate'):
+            args.append('--plugin-preflight-gate')
         return task_arguments(args)
+
+    def _preflight_progress(self, payload):
+        pending = self._pending_preflight
+        event = payload.get('event', {})
+        if (pending and payload.get('task_id') == self.runner.task_id
+                and event.get('stage') == 'preflight-ready' and not self.runner._cancelled):
+            pending['report'] = event
+            self.preflight_ready.emit(dict(event, task_id=self.runner.task_id))
+        elif (pending and pending.get('approved') and payload.get('task_id') == self.runner.task_id
+                and event.get('stage') == 'preflight-commit' and not self.runner._cancelled):
+            self._commit_preflight(self.runner.task_id)
+
+    def _start_preflight(self, data):
+        """Hold the project lock, but leave publications/state untouched until approval."""
+        data = dict(data, _preflight_gate=True, run_id='current', resume=False)
+        root = self.path(data.get('project_root') or self.path(data['output']).parent)
+        store = ProjectState(root, self.path(data['output']))
+        self.build_command('all', data)
+        missing = self.runner.missing_runtime('fast')
+        if missing:
+            raise ValueError('缺少运行资源：' + '、'.join(missing))
+        configuration()
+        store.work.mkdir(parents=True, exist_ok=True)
+        lock = QLockFile(str(store.work / 'current.lock'))
+        lock.setStaleLockTime(0)
+        if not lock.tryLock(0):
+            raise ValueError('当前项目正在其他窗口处理中，请等待处理结束')
+        self._project_lock = lock
+        self.project_state = None
+        config = root / 'project_config.json'
+        self._pending_preflight = dict(data=data, store=store,
+            configuration=config.read_bytes() if config.exists() else None)
+        self.runner.project_root = root
+        self.history.clear()
+        self.runner.start(self.build_command('all', data), 'fast')
+
+    def continue_preflight(self, task_id):
+        pending = self._pending_preflight
+        if (not pending or 'report' not in pending or pending.get('approved')
+                or task_id != self.runner.task_id or not self.runner.running or self.runner._cancelled):
+            return False
+        pending['approved'] = True
+        self.runner.process.write(b'{"action":"verify"}\n')
+        return True
+
+    def _commit_preflight(self, task_id):
+        """Only a ready, current, uncancelled process can replace old products."""
+        pending = self._pending_preflight
+        if (not pending or 'report' not in pending or task_id != self.runner.task_id
+                or not self.runner.running or self.runner._cancelled):
+            return False
+        store, data = pending['store'], dict(pending['data'])
+        try:
+            config = store.root / 'project_config.json'
+            if (config.read_bytes() if config.exists() else None) != pending['configuration']:
+                raise ValueError('预检期间项目配置已被修改，请重新开始处理')
+            report = pending['report']
+            data['plugin_automatic'] = True
+            data['area_irmad_references'] = report['area_irmad_references']
+            data['areas'] = report.get('resolved_areas', data['areas'])
+            data.pop('_preflight_gate', None)
+            if report.get('reference_selections'):
+                # Save the selection only after the complete preflight succeeded.
+                from .ui.project_browser import scan_project, save_configuration
+                model = scan_project(store.root)
+                model.update(area_irmad_references=data['area_irmad_references'],
+                             automatic_reference_selections={**model.get('config', {}).get('automatic_reference_selections', {}),
+                                                             **report.get('reference_selections', {})})
+                store.remember_configuration()
+                save_configuration(model, model.get('config', {}).get('plugin_processing_parameters', {}))
+            self.build_command('all', data)
+            update = bool(data.get('update_existing') and store.can_update())
+            state = store.update_inputs(data) if update else store.fresh(data)
+            self.project_state = store
+            self.manifest = str(store.manifest())
+            self._pending_preflight = None
+            message = json.dumps(dict(action='continue', run_id=state['run_id'], update=update)) + '\n'
+            self.runner.process.write(message.encode('utf8'))
+            self.preflight_committed.emit(dict(report, task_id=task_id))
+            return True
+        except (OSError, ValueError, TypeError, KeyError) as exc:
+            self.cancel()
+            self.task_failed.emit(dict(task_id=task_id, message=str(exc), detail='预检后准备', status='failed'))
+            return False
 
     def run(self, action, data):
         if self.review.active:
@@ -174,6 +283,9 @@ class Controller(TaskSignals):
         store = None
         try:
             data = dict(data)
+            if action == 'all' and not data.get('resume'):
+                self._start_preflight(data)
+                return
             root = self.path(data.get("project_root") or self.path(data["output"]).parent)
             store = ProjectState(root, self.path(data["output"]))
             resuming = bool(data.get("resume"))
@@ -204,7 +316,7 @@ class Controller(TaskSignals):
                 data.update(run_id="current", resume=False)
             # Validate all inputs and runtime before any destructive preparation.
             self.build_command(action, data)
-            missing = ([] if action == 'rerun-temporal' and self.runner.python_path().is_file()
+            missing = ([] if action in {'rerun-temporal', 'evaluate-all-existing'} and self.runner.python_path().is_file()
                        else self.runner.missing_runtime("fast"))
             if missing:
                 raise ValueError("缺少运行资源：" + "、".join(missing))
@@ -217,11 +329,16 @@ class Controller(TaskSignals):
                                        'message': '当前项目正在其他窗口处理中，请等待处理结束', 'detail': '项目运行锁'})
                 return
             self._project_lock = lock
-            self.project_state = store
+            self.project_state = None if action == 'evaluate-all-existing' else store
             self.runner.project_root = root
+            if action == 'evaluate-all-existing':
+                self.runner.start(self.build_command(action, data), 'fast')
+                return
+            has_checkpoint = (store.manifest().parent / 'job_state.json').is_file()
             state = store.resume() if resuming else store.fresh(data) if action == "all" else store.local(action, data)
             prepared = True
-            data.update(manifest=str(store.manifest()), run_id=state['run_id'], resume=resuming and action == "all")
+            data.update(manifest=str(store.manifest()), run_id=state['run_id'],
+                        resume=resuming and action == "all" and has_checkpoint)
             self.manifest = str(store.manifest())
             args = self.build_command(action, data)
             self.history.clear()
@@ -243,6 +360,9 @@ class Controller(TaskSignals):
             self._project_lock = None
 
     def _operation_failed(self, payload):
+        if self._pending_preflight is not None:
+            payload = dict(payload, preflight=True)
+            self._pending_preflight = None
         if self.project_state:
             try:
                 self.project_state.finish('failed', '\n'.join(str(payload[k]) for k in ('message', 'detail') if payload.get(k)))
@@ -252,6 +372,12 @@ class Controller(TaskSignals):
         self.task_failed.emit(payload)
 
     def _completed(self, payload):
+        if self._pending_preflight is not None and payload.get('status') == 'completed':
+            self._operation_failed(dict(payload, status='failed', message='预检进程未完成启动握手', detail='未清理现有成果'))
+            return
+        if self._pending_preflight is not None:
+            payload = dict(payload, preflight=True)
+            self._pending_preflight = None
         if self.project_state:
             try:
                 self.project_state.finish(payload.get('status', 'failed'))
@@ -276,9 +402,10 @@ class Controller(TaskSignals):
     def _review_updated(self, results):
         for result in results:
             self.result_ready.emit({'plugin_id': 'road_change', 'task_id': '', **result})
-        self.task_log.emit({'level': 'INFO', 'message': '人工复核已应用，正式变化、长时序和可用的精度评价已更新。'})
+        self.task_log.emit({'level': 'INFO', 'message': '人工复核已应用，正式变化成果已更新。'})
 
     def shutdown(self):
+        self._pending_preflight = None
         if self._package_cancel is not None:
             self._package_cancel.set()
         self.review.close()
@@ -306,9 +433,13 @@ class Controller(TaskSignals):
             self._package_cancel = None
 
     def inspect_data(self, data):
-        """Read-only GIS inspection in the independent backend interpreter."""
+        """GIS inspection; optional ranges materialize as immutable project inputs."""
         import subprocess
         selection = {}
+        if any(not str(boundary).strip() for _, boundary in data.get('areas', [])):
+            resolved = self.input_package(dict(action='resolve_areas', root=str(data.get('project_root') or self.path(data['output']).parent),
+                                               areas=data['areas'], periods=data['periods']))
+            data = {**data, 'areas': resolved['areas']}
         if any(not data.get('area_irmad_references', {}).get(area) for area, _ in data.get('areas', [])):
             selection = self.recommend_references(data)
             if selection.get('issues'):

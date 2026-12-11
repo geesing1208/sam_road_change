@@ -91,14 +91,15 @@ class ProcessingUiTests(unittest.TestCase):
         self.assertFalse(hasattr(self.widget, 'project'))  # no editable project-path control
         self.assertFalse(hasattr(self.widget, 'scan_button'))
         self.assertIn('2 个区域', self.widget.summary.text())
-        self.assertEqual(self.widget.data_state.text(), '数据已就绪')
-        self.assertEqual(self.widget.logs_button.text(), '日志')
+        self.assertEqual(self.widget.data_state.text(), '已保存 · 尚未预检')
+        self.assertFalse(hasattr(self.widget, 'logs_button'))
+        self.assertFalse(self.widget.log_bar.isHidden())
         self.widget._show_logs()
         self.widget._load_project('')
         self.wait_ready()
         self.assertFalse(self.widget.project_entry.isHidden())
         for item in (self.widget.project_details, self.widget.processing_group, self.widget.result_group,
-                     self.widget.footer, self.widget.logs_button, self.widget.more_button, self.widget.log_panel):
+                     self.widget.footer, self.widget.log_bar, self.widget.more_button, self.widget.log_panel):
             self.assertTrue(item.isHidden())
 
     def test_scan_check_and_fixed_processing(self):
@@ -130,22 +131,20 @@ class ProcessingUiTests(unittest.TestCase):
         page = self.widget.configuration
         page.remove_area()
         page.remove_area()
-        page.save_button.click()
+        self.widget._save_and_check()
         self.wait_ready()
         self.assertEqual(scan_project(self.root)['areas'], [])
         self.assertEqual(self.widget.run_button.text(), '配置数据')
         self.assertTrue((self.root / '北区/01_验证区/北区.shp').is_file())
         self.assertEqual(self.widget.pages.currentWidget(), page)
 
-    def test_switch_cancel_preserves_unsaved_area_changes(self):
-        from PySide6.QtWidgets import QMessageBox
+    def test_switch_after_autosave_needs_no_discard_confirmation(self):
         page = self.widget.configuration
-        page.add_area('未保存区域')
-        with patch('plugin.widget.QMessageBox.question', return_value=QMessageBox.StandardButton.No), patch('plugin.widget.QFileDialog.getExistingDirectory') as choose:
+        page.add_area('自动保存区域')
+        with patch('plugin.widget.QMessageBox.question') as confirm, patch('plugin.widget.QFileDialog.getExistingDirectory',return_value='') as choose:
             self.widget.switch_button.click()
-            choose.assert_not_called()
-        self.assertEqual(self.widget.model['root'], str(self.root))
-        self.assertIn(['未保存区域', ''], page.inputs()['areas'])
+            choose.assert_called_once();confirm.assert_not_called()
+        self.assertIn(['自动保存区域',''],scan_project(self.root)['areas'])
 
     def test_pending_image_editor_cannot_be_silently_saved(self):
         page = self.widget.configuration
@@ -158,32 +157,23 @@ class ProcessingUiTests(unittest.TestCase):
         page._cancel_period()
         self.assertTrue(page.area.isEnabled())
 
-    def test_batch_import_confirms_once_saves_and_stays_on_configuration_page(self):
-        from plugin.ui.project_browser import save_configuration
+    def test_batch_import_auto_saves_without_confirmation(self):
         page = self.widget.configuration
         self.widget._show_configuration()
-        images = []
-        for name in ('A_20300118_01.tif', 'B_20300118_02.tif', 'C_20310203.tif'):
-            path = self.root / name
-            path.touch()
-            images.append(path)
-        before = (self.root / 'project_config.json').read_bytes()
-        page.begin_import(images)
-        self.widget._save_and_check()
-        self.assertEqual((self.root / 'project_config.json').read_bytes(), before)
-        with patch('plugin.widget.save_configuration', wraps=save_configuration) as save:
-            page.import_confirmation.apply_button.click()
-            self.wait_ready()
-            save.assert_called_once()
-        self.assertEqual(self.widget.pages.currentWidget(), page)
-        periods = scan_project(self.root)['periods']
-        imported = {p: source for area, p, source in periods if area == '北区' and p.startswith('203')}
-        self.assertEqual(set(imported), {'20300118', '20310203'})
-        self.assertEqual(len(Path(imported['20300118']).read_text(encoding='utf8').splitlines()), 2)
-        self.assertTrue(self.widget.checked)
-        self.widget._load_project(self.root)
-        self.wait_ready()
-        self.assertEqual(len([p for a, p, _ in self.widget.model['periods'] if a == '北区']), 5)
+        images=[]
+        for name in ('A_20300118_01.tif','B_20300118_02.tif','C_20310203.tif'):
+            path=self.root/name;path.touch();images.append(path)
+        with patch('plugin.widget.QMessageBox.question') as confirmation:
+            page.begin_import(images)
+            confirmation.assert_not_called()
+        self.assertTrue(page.import_confirmation.isHidden())
+        periods=scan_project(self.root)['periods']
+        imported={p:source for a,p,source in periods if a=='北区' and ('2030' in p or '2031' in p)}
+        self.assertEqual(set(imported),{'20300118','C_20310203'})
+        self.assertEqual(len(Path(imported['20300118']).read_text(encoding='utf8').splitlines()),2)
+        self.assertFalse(self.widget._draft_dirty)
+        self.widget._load_project(self.root);self.wait_ready()
+        self.assertEqual(len([p for a,p,_ in self.widget.model['periods'] if a=='北区']),5)
 
     def test_reference_selection_is_scoped_and_persists(self):
         page = self.widget.configuration
@@ -196,8 +186,8 @@ class ProcessingUiTests(unittest.TestCase):
         page.area.setCurrentText('北区')
         self.assertEqual(page.reference.currentText(), '2022')
         self.assertFalse(self.widget.checked)
-        self.assertEqual(self.widget.run_button.text(), '修正数据')
-        page.save_button.click()
+        self.assertNotEqual(self.widget.run_button.text(), '修正数据')
+        self.widget._save_and_check()
         self.wait_ready()
         restored = scan_project(self.root)
         self.assertEqual(restored['area_irmad_references'], {'北区': '2022', '南区': '20250118'})
@@ -224,24 +214,23 @@ class ProcessingUiTests(unittest.TestCase):
         page = self.widget.configuration
         self.widget._show_configuration()
         page.area.setCurrentText('北区')
-        self.assertEqual(page.periods.item(0, 1).text(), '1 幅影像')
+        self.assertIn('1 幅影像', page.periods.item(0, 1).text())
         page.edit_period('2022')
         images = [str(self.root / '北区/02_影像' / (p + '.tif')) for p in ('2020', '2022', '20250118')]
         with patch('plugin.ui.data_configuration.QFileDialog.getOpenFileNames', return_value=(images, '')):
             page._choose_images()
-        self.assertEqual(page.source_summary.text(), '3 幅影像')
+        self.assertIn('3 幅影像', page.source_summary.text())
         self.assertFalse(self.widget.checked)
-        self.assertFalse(page.save_button.isEnabled())
-        self.assertFalse(page.area.isEnabled())
-        page.apply_period_button.click()
-        page.save_button.click()
+        self.assertTrue(page.save_button.isHidden())
+        self.assertTrue(page.area.isEnabled())
+        self.widget._save_and_check()
         self.wait_ready()
         rows = scan_project(self.root)['periods']
         source = next(p for a, year, p in rows if (a, year) == ('北区', '2022'))
         self.assertTrue(Path(source).is_file())
         self.assertEqual(len(Path(source).read_text(encoding='utf-8').splitlines()), 3)
         page.area.setCurrentText('北区')
-        self.assertEqual(page.periods.item(1, 1).text(), '3 幅影像')
+        self.assertIn('3 幅影像', page.periods.item(1, 1).text())
         for row in range(page.periods.rowCount()):
             for col in (0, 1):
                 self.assertNotIn('_lists', page.periods.item(row, col).text())
@@ -263,62 +252,38 @@ class ProcessingUiTests(unittest.TestCase):
         page.remove_period('2022')
         self.assertEqual(page.truths.rowCount(), 1)
         self.assertEqual(page.truths.item(0, 0).text(), '2020 → 20250118')
-        self.assertEqual(page.truths.item(0, 1).text(), '未提供')
+        self.assertEqual(page.truths.item(0, 1).text(), '未提供（可选）')
         self.assertTrue(any(r[0] == '南区' for r in page.inputs()['truths']))
 
-    def test_auto_reference_failure_locates_area_and_manual_override(self):
-        (self.root / 'project_config.json').write_text('{}')
-        self.widget.scan()
-        self.wait_ready()
-        self.assertEqual(self.widget.run_button.text(), '修正数据')
-        self.assertEqual(self.widget.check_note.text(), '北区：未能自动确定参考期，请手动选择参考期')
-        self.widget.run_button.click()
-        self.assertEqual(self.widget.pages.currentWidget(), self.widget.configuration)
-        self.assertEqual(self.widget.configuration.area.currentText(), '北区')
-        self.assertTrue(self.widget.configuration.reference.property('inputProblem'))
-        for area, year in (('北区', '2020'), ('南区', '2022')):
-            self.widget.configuration.area.setCurrentText(area)
-            self.widget.configuration.reference.setCurrentText(year)
-        self.widget._save_and_check()
-        self.wait_ready()
-        self.assertTrue(self.widget.checked)
-        self.assertEqual(self.widget.pages.currentWidget(), self.widget.main_page)
-
-    def test_automatic_references_are_saved_and_manual_selection_is_retained(self):
-        config = self.root / 'project_config.json'
-        saved = json.loads(config.read_text(encoding='utf8'))
-        saved['area_irmad_references'] = {'南区': '2022'}
-        config.write_text(json.dumps(saved), encoding='utf8')
-        result = dict(issues=[], area_irmad_references={'北区': '2020', '南区': '2022'},
-                      reference_selections={'北区': {'period': '2020', 'sampled_locations': 25, 'close_candidates': True}})
-        with patch.object(self.widget.controller, 'inspect_data', return_value=result):
-            self.widget.scan()
-            self.wait_ready()
-        self.assertTrue(self.widget.checked)
-        self.assertEqual(json.loads(config.read_text(encoding='utf8'))['area_irmad_references'], result['area_irmad_references'])
+    def test_automatic_reference_is_not_required_for_open_or_save(self):
+        (self.root/'project_config.json').write_text('{}')
+        with patch.object(self.widget.controller,'recommend_references') as choose:
+            self.widget.scan();self.wait_ready();self.widget._save_and_check();choose.assert_not_called()
+        self.assertFalse(self.widget.checked)
+        self.assertEqual(self.widget.check_note.text(),'')
         self.widget.configuration.area.setCurrentText('北区')
-        self.assertIn('已自动选择：2020', self.widget.configuration.reference_note.text())
-        self.assertIn('候选差距较小', self.widget.configuration.reference_note.text())
-        self.widget._load_project(self.root)
-        self.wait_ready()
-        self.assertEqual(self.widget.model['area_irmad_references'], result['area_irmad_references'])
-        self.widget.configuration.reference.setCurrentText('20250118')
-        self.widget._save_and_check()
-        self.wait_ready()
-        self.assertEqual(self.widget.model['area_irmad_references']['北区'], '20250118')
-        self.assertTrue(self.widget.configuration.reference_note.isHidden())
+        self.assertEqual(self.widget.configuration.reference.currentData(),'')
+
+    def test_saved_automatic_reference_and_manual_selection_are_retained(self):
+        config=self.root/'project_config.json';saved=json.loads(config.read_text(encoding='utf8'))
+        saved['automatic_reference_selections']={'北区':dict(period='2020',close_candidates=True)}
+        config.write_text(json.dumps(saved),encoding='utf8')
+        with patch.object(self.widget.controller,'inspect_data') as inspect:
+            self.widget.scan();self.wait_ready();inspect.assert_not_called()
+        page=self.widget.configuration;page.area.setCurrentText('北区')
+        self.assertIn('已自动选择：2020',page.reference_note.text())
+        page.reference.setCurrentText('20250118');self.widget._save_and_check()
+        self.assertEqual(self.widget.model['area_irmad_references']['北区'],'20250118')
+        self.assertTrue(page.reference_note.isHidden())
 
     def test_failed_reference_persistence_does_not_enable_processing(self):
-        self.widget.model['area_irmad_references']['北区'] = ''
-        old = (self.root / 'project_config.json').read_bytes()
-        result = dict(issues=[], area_irmad_references={'北区': '2020', '南区': '2022'},
-                      reference_selections={'北区': {'period': '2020'}})
-        with patch('plugin.widget.save_configuration', side_effect=OSError('文件被占用')):
-            self.widget._checked(result)
+        old=(self.root/'project_config.json').read_bytes()
+        with patch('plugin.widget.save_configuration',side_effect=OSError('文件被占用')):
+            self.widget.configuration.area.setCurrentText('北区')
+            self.widget.configuration.reference.setCurrentText('20250118')
         self.assertFalse(self.widget.checked)
-        self.assertIn('参考期保存失败', self.widget.check_note.text())
-        self.assertEqual(self.widget.model['area_irmad_references']['北区'], '')
-        self.assertEqual((self.root / 'project_config.json').read_bytes(), old)
+        self.assertIn('文件被占用',self.widget.check_note.text())
+        self.assertEqual((self.root/'project_config.json').read_bytes(),old)
 
     def test_missing_image_targets_specific_period(self):
         self.widget._show_configuration()
@@ -341,26 +306,18 @@ class ProcessingUiTests(unittest.TestCase):
         page = self.widget.configuration
         page.area.setCurrentText('北区')
         page.set_truth('2020', '2022', str(self.root / 'missing-truth.shp'))
-        page.save_button.click()
+        self.widget._save_and_check()
         self.wait_ready()
         message = self.widget.check_note.text()
         self.assertIn('北区 / 2020 / 2022', message)
         self.assertEqual(page.truths.currentRow(), 0)
         self.assertEqual(page.truths.item(0, 1).toolTip(), message)
-        self.assertEqual(page.periods.item(0, 1).toolTip(), '')
+        self.assertIn('2020.txt', page.periods.item(0, 1).toolTip())
 
-    def test_full_restart_requires_confirmation_and_cancel_does_nothing(self):
-        from PySide6.QtWidgets import QMessageBox
-        self.assertTrue(self.widget.run_button.isHidden())
-        self.assertTrue(self.widget.locate_button.isEnabled())
-        with patch('plugin.widget.QMessageBox.question', return_value=QMessageBox.StandardButton.No) as question, patch.object(self.widget.controller, 'run') as run:
-            self.widget.restart_action.trigger()
-            run.assert_not_called()
-            self.assertIn('项目数据和可复用缓存不会删除', question.call_args.args[2])
-        with patch('plugin.widget.QMessageBox.question', return_value=QMessageBox.StandardButton.Yes), patch.object(self.widget.controller, 'run') as run:
-            self.widget.restart_action.trigger()
-            self.assertEqual(run.call_args.args[0], 'all')
-            self.assertFalse(run.call_args.args[1]['resume'])
+    def test_full_restart_defers_confirmation_until_preflight_passes(self):
+        with patch('plugin.widget.QMessageBox.question') as question,patch.object(self.widget.controller,'run') as run:
+            self.widget.restart_action.trigger();run.assert_called_once();question.assert_not_called()
+        self.widget.busy=False;self.widget._preflight_active=False
 
     def test_ready_primary_starts_first_run(self):
         self.widget._current = None
@@ -502,7 +459,7 @@ class ProcessingUiTests(unittest.TestCase):
         page.buttons.buttons()[0].click()
         page.all_changes_button.click()
         self.assertTrue(page.save_button.isEnabled())
-        self.assertFalse(any(b.isChecked() for b in page.buttons.buttons()))
+        self.assertTrue(any(b.isChecked() for b in page.buttons.buttons()))
         areas = page.selection['selection_areas']
         self.assertEqual({a['grid'] for a in areas}, {'北区','南区'})
         self.assertTrue(all(a['selected_periods'] == [] for a in areas))
@@ -517,15 +474,17 @@ class ProcessingUiTests(unittest.TestCase):
             self.assertIn('0 个道路期次', confirm.call_args.args[2])
             self.assertIn('4 个变化对', confirm.call_args.args[2])
 
-    def test_single_area_selection_replaces_all_area_selection(self):
+    def test_single_area_edit_preserves_other_area_selection(self):
         self.widget._show_update()
         page = self.widget.update_page
         page.all_changes_button.click()
         pair = next(b for b in page.buttons.buttons() if b.selection['action'] == 'rerun-change')
         pair.click()
-        self.assertNotIn('selection_areas', page.selection)
-        self.assertEqual(page.selection['grid'], page.area.currentText())
-        self.assertEqual(len(page.selection['selected_pairs']), 1)
+        areas = page.selection['selection_areas']
+        self.assertEqual(len(areas), 2)
+        self.assertEqual(sum(len(a['selected_pairs']) for a in areas), 3)
+        page.area.setCurrentIndex(1)
+        self.assertEqual(sum(b.isChecked() for b in page.buttons.buttons()), 2)
 
     def test_resume_hint_lists_every_selected_area(self):
         from plugin.project_state import ProjectState, write_json
@@ -559,18 +518,20 @@ class ProcessingUiTests(unittest.TestCase):
         self.widget.configuration.reference.setCurrentText('2022')
         self.widget._save_and_check()
         self.wait_ready()
-        self.assertTrue(self.widget.checked)
+        self.assertFalse(self.widget.checked)
         self.assertIn('当前成果尚未更新', self.widget.configuration_note.text())
 
     def test_checked_parameter_change_is_saved_and_does_not_refresh_results(self):
         self.widget.parameters['absolute'].setText('4.0')
         self.widget.check_data()
+        self.assertFalse(self.widget.checked)
+        self.widget._save_and_check()
         self.wait_ready()
-        self.assertTrue(self.widget.checked)
+        self.assertFalse(self.widget.checked)
         self.assertEqual(json.loads((self.root / 'project_config.json').read_text(encoding='utf8'))['plugin_processing_parameters']['absolute'], '4.0')
         self.assertIn('当前成果尚未更新', self.widget.configuration_note.text())
         self.widget._show_update()
-        self.assertIn('上次已处理的数据', self.widget.update_page.configuration_note.text())
+        self.assertIn('上次任务记录', self.widget.update_page.configuration_note.text())
         self.widget._load_project(self.root)
         self.wait_ready()
         self.assertIn('当前成果尚未更新', self.widget.configuration_note.text())
@@ -598,6 +559,8 @@ class ProcessingUiTests(unittest.TestCase):
         self.widget.resize(300, 600)
         APP.processEvents()
         APP.processEvents()
+        from PySide6.QtTest import QTest
+        QTest.qWait(20)  # Responsive layouts settle through queued resize callbacks.
         self.assertEqual(self.widget.scroll.horizontalScrollBar().maximum(), 0)
 
         # Reloading a report without these metrics must clear earlier values.
@@ -670,25 +633,15 @@ class ProcessingUiTests(unittest.TestCase):
         self.assertGreaterEqual(bar.value(), value)
         self.assertEqual(panel.periods.verticalScrollBar().value(), old)
 
-    def test_stale_check_cannot_replace_current_project(self):
-        from threading import Event
-        entered, release = Event(), Event()
-        def delayed(data):
-            entered.set()
-            release.wait(3)
-            return {'issues': []}
-        with patch.object(self.widget.controller, 'inspect_data', side_effect=delayed):
+    def test_refresh_never_starts_a_background_model_check(self):
+        with patch.object(self.widget.controller,'inspect_data') as inspect:
             self.widget.check_data()
-            self.assertTrue(entered.wait(1))
-            empty = self.root / 'empty-project'
-            empty.mkdir()
-            (empty / 'project_config.json').write_text('{"validation_areas": []}')
-            self.widget._load_project(empty)
-            release.set()
-            self.wait_ready()
+            empty=self.root/'empty-project';empty.mkdir()
+            (empty/'project_config.json').write_text('{"validation_areas": []}')
+            self.widget._load_project(empty);self.wait_ready();inspect.assert_not_called()
         self.assertFalse(self.widget.checked)
         self.assertFalse(self.widget.locate_button.isEnabled())
-        self.assertIn('请添加验证区', self.widget.check_note.text())
+        self.assertEqual(self.widget.run_button.text(),'配置数据')
 
     def test_save_error_keeps_configuration_and_existing_config(self):
         self.widget._show_configuration()
@@ -720,7 +673,7 @@ class ProcessingUiTests(unittest.TestCase):
         self.assertEqual(self.widget.run_button.text(), '配置数据')
         source['periods'][0][-1] = str(self.root / '北区/02_影像/2020.tif')
         self.widget.configuration.load(source)
-        self.widget.configuration.save_button.click()
+        self.widget._save_and_check()
         self.wait_ready()
         self.assertEqual(self.widget.pages.currentWidget(), self.widget.main_page)
         self.assertEqual(self.widget.run_button.text(), '开始处理')

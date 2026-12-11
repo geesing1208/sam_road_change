@@ -4,25 +4,29 @@ import time
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QEvent, QThreadPool, QTimer, QUrl, QSettings
-from PySide6.QtGui import QDesktopServices
+from PySide6.QtGui import QDesktopServices, QPalette
 from PySide6.QtWidgets import (QApplication, QWidget, QVBoxLayout, QHBoxLayout, QSizePolicy,
     QComboBox, QScrollArea, QLabel, QPushButton, QLineEdit,
     QProgressBar, QSplitter,
-    QGridLayout, QToolButton, QMenu, QGroupBox, QStackedWidget, QFileDialog, QMessageBox)
+    QGridLayout, QLayout, QToolButton, QMenu, QGroupBox, QStackedWidget, QFileDialog, QMessageBox, QInputDialog)
 from .ui.forms import PathField, Fold, form_layout
 from .ui.presentation import inline, primary_button
 from .ui.appearance import dock_style
+from .ui.home_icons import icon, icon_label
+from .ui.home_design import InfoCard, StatusPill, ProjectMetaRow, HomeActions, ProductionActions, ProcessingActions, HomeSurface, TOKENS, home_style, project_menu_style, AdvancedParameters, ProjectNameLabel
 from .ui.data_configuration import DataConfiguration
 from .ui.desktop import ResponsiveRow, ActionRow
 from .ui.project_pages import ProjectCreation, UpdatePage
-from .ui.project_browser import ROOT, scan_project, check_files, resolve, save_configuration, create_project
+from .ui.project_location import ProjectLocationDialog
+from .ui.project_browser import ROOT, scan_project, resolve, save_configuration, create_project
 from .ui.background import BrowseJob
+from .ui.light_validation import parameters as check_parameters, changed_paths, names as check_names
 from .ui.evaluation_summary import show_evaluation
 from .ui.result_summary import MetricSummary
 from .ui.run_log import RunLogPanel, failure_summary
 from .ui.task_overview import StageOverview, recorded_stage
 from .ui.change_review import ChangeReviewDialog
-from .project_state import ProjectState
+from .project_state import ProjectState, read_json
 from .result_parser import formal_results
 
 def label(text, role=None):
@@ -38,12 +42,18 @@ class RoadChangeWidget(QWidget):
     def __init__(self, controller, parent=None):
         super().__init__(parent)
         self.controller = controller
+        self._appearance_host = None
         self.settings = QSettings('SamRoadChange', 'RoadChangePlugin')
         self.model = dict(areas=[], periods=[], truths=[], issues=[])
         self._project_directory = ''
         self.checked = self.busy = self.browsing = False
         self._started_at = None
+        self._run_after_check = None
         self._action = 'all'
+        self._path_issues = {}
+        self._preflight_active = False
+        self._preflight_error = False
+        self._preflight_revision = None
         self._job = self._task_log_path = self._current = None
         self._log_lines, self._last_error = [], ''
         self._active_record = 'session'
@@ -68,53 +78,94 @@ class RoadChangeWidget(QWidget):
         outer.setContentsMargins(0, 0, 0, 0)
         self.pages = QStackedWidget()
         outer.addWidget(self.pages)
-        self.main_page = QWidget()
+        self.main_page = HomeSurface()
+        self.main_page.setObjectName('roadChangeHome')
+        self.main_page.setMaximumWidth(1100)
+        self.main_page.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.pages.addWidget(self.main_page)
         layout = QVBoxLayout(self.main_page)
-        layout.setContentsMargins(12, 12, 12, 12)
-        layout.setSpacing(6)
-        self.logs_button = self._tool_button('日志', self._show_logs)
+        layout.setContentsMargins(TOKENS.inset, 0, TOKENS.inset, 8)
+        layout.setSpacing(TOKENS.gap)
         self.more_button = self._tool_button('…', lambda: None)
         self.more_button.setToolTip('更多操作')
-        for button in (self.logs_button, self.more_button):
-            button.setProperty('role', 'toolbarAction')
-        menu = QMenu(self.more_button)
+        self.more_button.setProperty('role', 'toolbarAction')
+        menu = self.project_menu = QMenu(self.more_button)
+        menu.setObjectName('homeProjectMenu')
         self.restart_action = menu.addAction('重新运行完整流程', self._restart)
         menu.addSeparator()
         self.new_project_action = menu.addAction('新建项目', self._show_creation)
-        self.rescan_action = menu.addAction('刷新并检查', self.scan)
+        self.rescan_action = menu.addAction('刷新项目', self.scan)
         self.runtime_action = menu.addAction('运行环境检查', self._runtime)
-        menu.addAction('查看项目位置', lambda: QMessageBox.information(self, '项目位置',
-            '项目目录：\n' + self.model.get('root', '') + '\n\n成果目录：\n' + self.output.text()))
+        self.project_location_action = menu.addAction('查看项目位置', self._show_project_location)
         self.more_button.setMenu(menu)
-        layout.addWidget(inline(label('道路变化检测', 'title'), self.logs_button, self.more_button))
+        app_mark = icon_label('road', 20, '#1672ed')
+        app_mark.setProperty('role', 'appIcon')
+        title_row = inline(app_mark, label('道路变化检测', 'title'), self.more_button, stretch_first=False)
+        title_row.layout().setStretch(1, 1)
+        title_row.setProperty('role', 'homeHeader')
+        title_row.setMinimumHeight(52)
+        title_row.layout().setContentsMargins(0, 0, 0, 0)
+        title_row.layout().setSpacing(16)
+        self.title_row = title_row
+        self.app_mark, self.app_title = app_mark, title_row.layout().itemAt(1).widget()
+        layout.addWidget(title_row)
         self.scroll = QScrollArea()
         self.scroll.setFrameShape(QScrollArea.Shape.NoFrame)
         self.scroll.setWidgetResizable(True)
+        self.scroll.viewport().setAutoFillBackground(False)
         body = QWidget()
         body.setObjectName('roadChangeBody')
         form = form_layout(body)
         form.setContentsMargins(0, 0, 0, 0)
-        form.setSpacing(6)
+        form.setSpacing(TOKENS.gap)
         self.scroll.setWidget(body)
         self.workspace = QSplitter(Qt.Orientation.Vertical)
         self.workspace.setChildrenCollapsible(False)
-        self.workspace.setHandleWidth(6)
+        self.workspace.setHandleWidth(4)
         self.business_pane = QWidget()
         self.business_pane.setMinimumHeight(180)
         business_layout = QVBoxLayout(self.business_pane)
         business_layout.setContentsMargins(0, 0, 0, 0)
+        business_layout.setSpacing(0)
         business_layout.addWidget(self.scroll, 1)
         self.workspace.addWidget(self.business_pane)
         layout.addWidget(self.workspace, 1)
         project_form = self._section(form, '项目')
         self.project_group = project_form.parentWidget()
+        self.project_group.setProperty('projectContext', True)
+        self.project_group.heading.hide()
+        self.project_group.layout().setSpacing(0)
+        self.project_group.setMinimumHeight(76)
         self._data_section(project_form)
         process_form = self._section(form, '任务处理')
         self.processing_group = process_form.parentWidget()
+        self.processing_group.layout().setContentsMargins(0, 20, 0, 18)
+        self.processing_group.setMinimumHeight(188)
+        self.processing_group.layout().setSpacing(10)
+        self.processing_group.header.setSpacing(14)
+        self.processing_group.header.insertWidget(0, icon_label('layers', 20))
         self._processing_section(process_form)
-        result_form = self._section(form, '成果与评价')
-        self.result_group = result_form.parentWidget()
+        self.results_panel = QWidget()
+        self.results_panel.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
+        self.results_panel.setProperty('role', 'productionPanel')
+        result_form = form_layout(self.results_panel)
+        result_form.setContentsMargins(0, 16, 0, 16)
+        self.results_panel.setMinimumHeight(70)
+        form.addRow(self.results_panel)
+        self.result_group = Fold('精度评价（可选）')
+        self.result_group.setProperty('role', 'evaluationPanel')
+        self.result_group.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.result_group.layout().setContentsMargins(0, 8, 0, 8)
+        self.result_group.toggle.setProperty('noDivider', True)
+        self.result_group.toggle.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.result_group.layout().removeWidget(self.result_group.toggle)
+        evaluation_header = inline(icon_label('target', 20), self.result_group.toggle, stretch_first=False)
+        evaluation_header.layout().setStretch(1, 1)
+        evaluation_header.layout().setSpacing(14)
+        self.result_group.layout().insertWidget(0, evaluation_header)
+        self.result_group.toggle.setToolTip('展开或收起精度指标与评价报告')
+        self.result_group.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
+        form.addRow(self.result_group)
         self._results_section(result_form)
         self._history_section()
         self.workspace.addWidget(self.log_panel)
@@ -127,12 +178,19 @@ class RoadChangeWidget(QWidget):
         form.addRow(self.status)
         self.status.hide()
         self._footer(business_layout)
-        self.log_toggle = self._button('展开', self._show_logs)
+        self.log_toggle = self._button('', self._show_logs)
+        self.log_toggle.setIcon(icon('right'))
+        self.log_toggle.setAccessibleName('展开运行日志')
         self.log_toggle.setProperty('role', 'logAction')
         self.log_toggle.setCheckable(True)
         self.log_counts = label('0 错误 · 0 警告', 'logText')
-        self.log_bar = inline(label('运行日志', 'logText'), self.log_counts, self.log_toggle)
-        self.log_bar.layout().setSpacing(6)
+        self.log_counts.hide()
+        self.log_bar = inline(icon_label('log', 18), label('运行日志', 'logText'), self.log_counts, self.log_toggle, stretch_first=False)
+        self.log_bar.layout().setStretch(1, 1)
+        self.log_bar.setProperty('role', 'logBar')
+        self.log_bar.layout().setContentsMargins(0, 12, 0, 8)
+        self.log_bar.setMinimumHeight(48)
+        self.log_bar.layout().setSpacing(12)
         layout.addWidget(self.log_bar)
         self.log_panel.countsChanged.connect(self._update_log_counts)
         self.update_page = UpdatePage(self._back_to_main, self._start_update)
@@ -141,6 +199,8 @@ class RoadChangeWidget(QWidget):
         self.timer = QTimer(self)
         self.timer.setInterval(1000)
         self.timer.timeout.connect(self._tick)
+        self.controller.preflight_ready.connect(self._preflight_ready)
+        self.controller.preflight_committed.connect(self._preflight_committed)
         for signal, slot in (('task_started', self._started), ('task_progress', self._progress),
                              ('task_log', self._log), ('task_failed', self._failed),
                              ('task_finished', self._finished), ('result_ready', self._result)):
@@ -155,11 +215,8 @@ class RoadChangeWidget(QWidget):
         self._refresh_appearance()
 
     def _section(self, parent_form, title, expand=False):
-        group = QGroupBox(title)
-        group.setProperty("role", "processingGroup")
-        content = form_layout(group)
-        content.setContentsMargins(10, 14, 10, 8)
-        content.setSpacing(5)
+        group = InfoCard(title)
+        content = group.form
         if expand:
             group.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Expanding)
         parent_form.addRow(group)
@@ -169,6 +226,9 @@ class RoadChangeWidget(QWidget):
         visible = fold.isHidden()
         fold.setVisible(visible)
         fold.toggle.setChecked(visible)
+        if fold is self.advanced:
+            self.advanced_button.setProperty('expanded', visible)
+            self.advanced_button.parentWidget()._relayout()
         if visible:
             QTimer.singleShot(0, lambda: self.scroll.ensureWidgetVisible(fold) if fold.isVisible() else None)
 
@@ -226,11 +286,33 @@ class RoadChangeWidget(QWidget):
             return
         self._styling = True
         try:
+            host = self.parentWidget()
+            if host is not self._appearance_host:
+                if self._appearance_host is not None:
+                    self._appearance_host.removeEventFilter(self)
+                self._appearance_host = host
+                if host is not None:
+                    host.installEventFilter(self)
             # Hosts can take full visual ownership through a standard Qt property.
             palette = self.parentWidget().palette() if self.parentWidget() else QApplication.palette()
-            self.setStyleSheet("" if self.property("hostStyled") else dock_style(palette, self.font()))
+            self.main_page.setProperty('homeDark', palette.color(QPalette.ColorRole.Base).lightness() < 128)
+            self.main_page.update()
+            self.project_menu.setStyleSheet("" if self.property("hostStyled") else project_menu_style(palette, self.font()))
+            self.setStyleSheet("" if self.property("hostStyled") else
+                              dock_style(palette, self.font()) + home_style(palette, self.font()))
         finally:
             self._styling = False
+
+    def eventFilter(self, watched, event):
+        if watched is self._appearance_host and event.type() in (
+                QEvent.Type.PaletteChange, QEvent.Type.ApplicationPaletteChange):
+            self._refresh_appearance()
+        return super().eventFilter(watched, event)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if hasattr(self, 'stages'):
+            QTimer.singleShot(0, self.stages._relayout)
 
     def changeEvent(self, event):
         super().changeEvent(event)
@@ -239,6 +321,8 @@ class RoadChangeWidget(QWidget):
 
     def event(self, event):
         result = super().event(event)
+        if event.type() == QEvent.Type.ParentChange and hasattr(self, 'run_button'):
+            self._refresh_appearance()
         if event.type() == QEvent.Type.DynamicPropertyChange and bytes(event.propertyName()) == b"hostStyled" and hasattr(self, "run_button"):
             self._refresh_appearance()
         return result
@@ -259,6 +343,7 @@ class RoadChangeWidget(QWidget):
 
     def _data_section(self, form):
         self.new_button = self._button('新建项目', self._show_creation)
+        primary_button(self.new_button)
         self.open_button = self._button('打开项目', self._open_project)
         self.project_entry = QWidget()
         entry = QVBoxLayout(self.project_entry)
@@ -278,26 +363,67 @@ class RoadChangeWidget(QWidget):
         fields = form_layout(self.project_details)
         fields.setContentsMargins(0, 0, 0, 0)
         fields.setSpacing(5)
-        self.summary = label('')
-        self.project_name = label('', 'sectionHeading')
-        self.project_name.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.summary = label('', 'secondary')
+        self.project_name = ProjectNameLabel()
+        self.project_name.setProperty('role', 'sectionHeading')
+        self.project_name.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred)
+        self.project_name.setMaximumWidth(220)
+        self.project_name.setMinimumWidth(72)
         self.switch_button = self._button('切换项目', self._open_project)
-        self.data_state = label('', 'badge')
+        self.data_state = StatusPill()
         self.configure_button = self._button('配置数据', self._show_configuration)
-        fields.addRow(inline(self.project_name, self.data_state))
-        fields.addRow(self.summary)
-        actions = inline(self.configure_button, self.switch_button, stretch_first=False)
-        actions.layout().addStretch(1)
-        fields.addRow(actions)
+        self.configure_button.setIcon(icon('data', '#1672ed'))
+        self.configure_button.setProperty('role', 'configureAction')
+        self.switch_button.setIcon(icon('switch'))
+        project_picker = self._tool_button('', self._open_project)
+        project_picker.setIcon(icon('down', size=16))
+        project_picker.setProperty('role', 'toolbarAction')
+        project_picker.setToolTip('切换项目')
+        project_picker.setAccessibleName('切换项目')
+        project_picker.setFixedWidth(18)
+        project_picker.setStyleSheet('padding: 0; border: none; background: transparent;')
+        project_divider = QLabel()
+        project_divider.setFixedSize(1, 20)
+        project_divider.setProperty('role', 'headerDivider')
+        folder_mark = icon_label('folder', 20)
+        folder_mark.setFixedWidth(38)
+        identity = inline(folder_mark, self.project_name, project_picker, project_divider, stretch_first=False)
+        identity.layout().setSpacing(14)
+        identity.layout().addStretch(1)
+        self.project_picker = project_picker
+        self.configure_button.setMinimumWidth(110)
+        self.switch_button.setMinimumWidth(110)
+        actions = HomeActions(self.configure_button, self.switch_button)
+        actions.row.setSpacing(16)
+        fields.addRow(ProjectMetaRow(identity, actions))
+        self.summary.setParent(self.project_details)
+        self.summary.hide()
+        fields.addRow(self.data_state)
         form.addRow(self.project_details)
         self.check_note = label('')
         form.addRow(self.check_note)
         self.configuration = DataConfiguration(self._edited, self._back_to_main, self._save_and_check,
-                                                lambda: self._save_and_check(return_to_main=False),
                                                 package_request=self._request_package)
+        self.configuration.run_button = QPushButton('保存并开始处理')
+        primary_button(self.configuration.run_button)
+        self.configuration.run_button.clicked.connect(self._save_check_and_run)
+        actions = self.configuration.layout().itemAt(self.configuration.layout().count()-1).widget()
+        actions.layout().removeWidget(self.configuration.discard_button)
+        actions.layout().removeWidget(self.configuration.save_button)
+        actions.layout().addWidget(HomeActions(self.configuration.discard_button, self.configuration.save_button, self.configuration.run_button))
+        self.configuration.save_button.setText('重试保存')
+        self.configuration.save_button.clicked.disconnect()
+        self.configuration.save_button.clicked.connect(self._autosave_configuration)
+        self.configuration.save_button.hide()
+        self.configuration.discard_button.setText('放弃未保存修改')
+        self.configuration.discard_button.hide()
+        self.configuration.discard_button.clicked.connect(self._discard_configuration)
         self.creation = ProjectCreation(self._back_to_main, self._create_project)
         self.check_button = self.configuration.save_button
         self.configuration.cancel_package_button.clicked.connect(self._cancel_package)
+
+    def _show_project_location(self):
+        ProjectLocationDialog(self.model.get('root', ''), self.output.text(), self).exec()
 
     def _show_creation(self):
         if self.busy or self.browsing:
@@ -343,13 +469,14 @@ class RoadChangeWidget(QWidget):
             self._load_project(directory)
 
     def _allow_project_switch(self):
-        if not self._draft_dirty:
-            return True
-        return QMessageBox.question(self, '切换项目', '当前数据配置尚未保存，切换项目会放弃这些修改。是否继续？',
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No) == QMessageBox.StandardButton.Yes
+        if self.configuration.has_pending_edit:
+            self.configuration.draft_status.setText('请完成或取消当前期次编辑；其他配置已自动保存。')
+            self._show_configuration()
+            return False
+        return self._autosave_configuration()
 
     def _load_project(self, directory):
+        self._run_after_check = None
         if self.busy:
             return
         self._project_directory = str(directory)
@@ -376,6 +503,9 @@ class RoadChangeWidget(QWidget):
 
     def _back_to_main(self):
         self.pages.setCurrentWidget(self.main_page)
+        if self.configuration.has_pending_edit:
+            self.check_note.setText('期次编辑或导入尚未应用；草稿已保留，请返回数据配置应用或取消。')
+            self.check_note.show()
 
     def _continue_task(self):
         if self._resume_task and not self.busy and not self.browsing:
@@ -391,19 +521,43 @@ class RoadChangeWidget(QWidget):
         elif self.ui_state == 'completed':
             self._open_output()
         elif self.ui_state in {'ready', 'failed', 'outdated'}:
-            if self._current or self._result_keys:
-                self._restart()
-            else:
-                self._run('all')
+            self._save_check_and_run(update_existing=self.ui_state == 'outdated')
 
     def _restart(self):
-        if self.busy or self.browsing or not self.checked:
+        self._save_check_and_run()
+
+    def _preflight_ready(self, payload):
+        if not self._preflight_active or self._preflight_revision != self._project_revision:
+            self.controller.cancel()
             return
-        answer = QMessageBox.question(self, '重新运行完整流程',
-            '当前正式成果将重新计算并替换，项目数据和可复用缓存不会删除。',
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No)
-        if answer == QMessageBox.StandardButton.Yes:
-            self._run('all')
+        if payload.get('task_id') != self.controller.runner.task_id or self.controller.runner._cancelled:
+            return
+        self.stage_text.setText('预检通过')
+        self.progress_note.setText('预检通过，现有成果尚未清理')
+        pending = self.controller._pending_preflight or {}
+        store = pending.get('store')
+        update = pending.get('data', {}).get('update_existing') and store and store.can_update()
+        if (self._current or self._result_keys) and not update:
+            answer = QMessageBox.question(self, '重新运行完整流程',
+                '预检已通过。继续将清理现有正式成果、相关人工复核版本以及部分任务和发布历史；处理失败也不能自动撤销。\n请先备份需要保留的成果和复核记录。是否继续？',
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No)
+            if answer != QMessageBox.StandardButton.Yes:
+                self.controller.cancel()
+                return
+        if self._preflight_revision != self._project_revision:
+            self.controller.cancel()
+            return
+        self.controller.continue_preflight(payload['task_id'])
+
+    def _preflight_committed(self, payload):
+        if payload.get('task_id') != self.controller.runner.task_id:
+            return
+        self.checked = True
+        self._preflight_active = False
+        self.model = scan_project(self.model['root'])
+        self.configuration.load(self.model)
+        self.configuration.draft_status.setText('已保存；本次预检通过')
+        self._refresh_results()
 
     def _show_update(self):
         if self.update_button.isEnabled():
@@ -411,17 +565,18 @@ class RoadChangeWidget(QWidget):
             self.pages.setCurrentWidget(self.update_page)
 
     def _start_update(self):
-        if self.update_page.selection and not self.busy and self.checked and not self.browsing:
+        if self.update_page.selection and not self.busy and not self.browsing:
             scope = self.update_page.scope or {}
             scopes = scope.get('areas', [scope])
             confirmation = (f"区域：{'、'.join(s.get('grid', '') for s in scopes)}\n"
                             f"重新处理 {sum(len(s.get('periods', [])) for s in scopes)} 个道路期次，"
                             f"更新 {sum(len(s.get('changes', [])) for s in scopes)} 个变化对、长时序及可用的精度评价。\n\n"
-                            '程序会复用有效缓存，按需更新过期的单期正式成果。\n\n'
+                            + self.update_page.configuration_note.text() + '\n\n' +
+                            self.update_page.review_note(scopes) + '\n\n' +
                             '完整范围已列于当前页面。对应正式成果将被替换，是否开始？')
             if scope.get('temporal_only'):
                 confirmation = (f"区域：{scope.get('grid', '')}\n复用已有道路和变化成果，"
-                                '重建长时序并完成必要的评价与发布。是否开始？')
+                                '重建长时序并完成必要的评价与发布。\n' + self.update_page.configuration_note.text() + '\n是否开始？')
             if QMessageBox.question(self, '确认局部重跑', confirmation,
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                 QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
@@ -435,10 +590,9 @@ class RoadChangeWidget(QWidget):
         self.state_text, self.area_text, self.scope_text = label(''), label('—'), label('—')
         self.stage_text, self.elapsed_text = label('—'), label('00:00:00')
         self.processing_hint = label('')
-        self.process_badge = label('', 'badge')
-        state_row = inline(self.processing_hint, self.process_badge)
-        state_row.layout().insertStretch(1, 1)
-        form.addRow(state_row)
+        self.process_badge = StatusPill()
+        form.parentWidget().header.addWidget(self.process_badge)
+        form.addRow(self.processing_hint)
         self.stages = StageOverview()
         form.addRow(self.stages)
         self.progress = QProgressBar()
@@ -451,25 +605,37 @@ class RoadChangeWidget(QWidget):
         self.progress_note = label('', 'secondary')
         self.cancel_button = self._button('取消', self.controller.cancel)
         self.advanced = Fold('高级设置')
+        self.advanced.setObjectName('homeAdvancedSettings')
+        self.advanced.setMaximumWidth(640)
+        self.advanced.form.setVerticalSpacing(12)
         self.output = PathField(directory=True)
         self.output.edit.textChanged.connect(self._invalidate_check)
-        self.output.edit.editingFinished.connect(self.check_data)
+        self.output.edit.editingFinished.connect(self._validate_parameters)
         self.advanced.form.addRow(label('参数或成果目录改变后，需要重新处理才能更新成果。', 'secondary'))
         self.advanced.form.addRow(ResponsiveRow('成果目录', self.output))
         self.advanced_button = self._button('高级设置', lambda: self._reveal(self.advanced))
+        self.advanced_button.setProperty('role', 'quiet')
         self.update_button = self._button('局部重跑', self._show_update)
-        actions = inline(self.update_button, self.advanced_button, stretch_first=False)
-        actions.layout().insertStretch(1, 1)
+        self.update_button.setObjectName('homeRerun')
+        self.update_button.setMinimumWidth(110)
+        self.update_button.setIcon(icon('rerun'))
+        self.advanced_button.setObjectName('homeAdvanced')
+        self.advanced_button.setIcon(icon('settings'))
+        self.advanced_button.setText('高级设置  ›')
+        actions = ProcessingActions(self.update_button, self.advanced_button)
         form.addRow(actions)
         form.addRow(self.advanced)
         self.parameters = {}
+        parameter_entries = []
         for key, title, value in (('pixel-size', '像元大小（0 自动）', '0.0'), ('absolute', '宽度变化阈值', '2.0'),
                                   ('ratio', '宽度变化比例', '0.2'), ('tolerance', '匹配容差', '3.0')):
             field = QLineEdit(value)
             self.parameters[key] = field
             field.textChanged.connect(self._invalidate_check)
-            field.editingFinished.connect(self.check_data)
-            self.advanced.form.addRow(title, field)
+            field.editingFinished.connect(self._validate_parameters)
+            parameter_entries.append((title, field))
+        self.parameter_grid = AdvancedParameters(parameter_entries)
+        self.advanced.form.addRow(self.parameter_grid)
 
     def _results_section(self, form):
         self.result_summary = label('尚无当前成果', 'secondary')
@@ -480,14 +646,57 @@ class RoadChangeWidget(QWidget):
         self.review_button = self._button('人工复核变化', self._show_review)
         primary_button(self.review_button)
         self.report_button = self._button('查看评价报告', self._show_evaluation)
-        form.addRow(self.result_summary)
-        form.addRow(self.metric_cards)
-        form.addRow(self.evaluation_note)
+        self.analysis_button = self._button('查看自动成果分析', self._show_automatic_analysis)
+        self.evaluate_automatic_button = self._button('评价原始自动成果', self._evaluate_automatic)
+        self.automatic_evaluation_button = self._button('查看原始自动成果评价', self._show_automatic_evaluation)
+        # Production actions and freshness warnings must remain visible even
+        # when optional accuracy evaluation is collapsed.
+        self.result_summary.setParent(self.results_panel)
+        self.result_summary.hide()
         form.addRow(self.configuration_note)
-        self.result_actions = QWidget()
-        ActionRow(self.result_actions, self.review_button, self.report_button, self.locate_button)
+        chart_mark = icon_label('chart', 20)
+        chart_mark.setFixedWidth(38)
+        self.review_button.setMinimumWidth(160)
+        self.locate_button.setObjectName('homeDirectory')
+        self.locate_button.setMinimumWidth(164)
+        self.locate_button.setMinimumHeight(38)
+        self.result_actions = ProductionActions(chart_mark, self.review_button, self.locate_button)
+        self.result_actions.row.setSpacing(12)
+        self.locate_button.setIcon(icon('folder'))
         form.addRow(self.result_actions)
+        form.addRow(self.analysis_button)
+        self.entity_export_button = self._button('导出道路实体数据库及案例', self._export_road_entities)
+        form.addRow(self.entity_export_button)
+        evaluation_form = self.result_group.form
+        evaluation_form.addRow(self.metric_cards.status)
+        evaluation_form.addRow(self.metric_cards)
+        evaluation_form.addRow(self.evaluation_note)
+        evaluation_form.addRow(self.report_button)
+        evaluation_form.addRow(self.evaluate_automatic_button)
+        evaluation_form.addRow(self.automatic_evaluation_button)
         self._reset_results()
+
+    def _export_road_entities(self):
+        if self.busy or self.browsing or not self._current:
+            return
+        identity, accepted = QInputDialog.getText(self, '道路案例',
+            '输入区域/道路实体标识，留空自动选择存在期次最多的实体')
+        if not accepted:
+            return
+        grid, road_id = '', ''
+        if identity.strip():
+            parts = identity.strip().split('/', 1)
+            if len(parts) != 2 or not all(p.strip() for p in parts):
+                self._show_problems(['请输入区域/道路实体标识，例如 1/RD00002086'])
+                return
+            grid, road_id = [p.strip() for p in parts]
+        output = QFileDialog.getExistingDirectory(self, '选择数据库及案例导出目录')
+        if not output:
+            return
+        self._background(self.controller.export_road_entities,
+            (self._current['path'], output, grid, road_id),
+            lambda result: QMessageBox.information(self, '导出完成',
+                f"道路实体 {result['grid']}/{result['road_id']}\n数据库 {result['database']}\n案例 {result['case']}"))
 
     def _show_review(self):
         if not self.review_button.isEnabled():
@@ -508,7 +717,8 @@ class RoadChangeWidget(QWidget):
             self._log_height = self.workspace.sizes()[1]
         self.log_panel.setVisible(visible)
         self.log_toggle.setChecked(visible)
-        self.log_toggle.setText('收起' if visible else '展开')
+        self.log_toggle.setIcon(icon('down' if visible else 'right'))
+        self.log_toggle.setAccessibleName('收起运行日志' if visible else '展开运行日志')
         if visible:
             height = max(100, min(self._log_height, self.workspace.height() // 2))
             self.workspace.setSizes([max(180, self.workspace.height() - height), height])
@@ -517,6 +727,7 @@ class RoadChangeWidget(QWidget):
 
     def _update_log_counts(self, errors, warnings):
         self.log_counts.setText(f'{errors} 错误 · {warnings} 警告')
+        self.log_counts.setVisible(bool(errors or warnings))
         status = 'error' if errors else 'warning' if warnings else 'neutral'
         if self.log_counts.property('status') != status:
             self.log_counts.setProperty('status', status)
@@ -526,15 +737,45 @@ class RoadChangeWidget(QWidget):
 
     def _history_section(self):
         self.log_panel = RunLogPanel(self._open_logs)
+        self.log_panel.setObjectName('homeLogPanel')
 
     def _show_evaluation(self):
         if self._evaluation_path:
             show_evaluation(self, self._current, self._evaluation_path)
 
+    def _show_automatic_analysis(self):
+        from PySide6.QtWidgets import QDialog, QVBoxLayout, QTextBrowser
+        path = self._automatic_analysis
+        if not path:
+            return
+        dialog = QDialog(self)
+        dialog.setWindowTitle('原始自动成果分析')
+        dialog.resize(720, 550)
+        layout = QVBoxLayout(dialog)
+        viewer = QTextBrowser(dialog)
+        viewer.setMarkdown(path.read_text(encoding='utf-8'))
+        layout.addWidget(viewer)
+        layout.addWidget(self._button('打开原始自动成果目录',
+                                     lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(path.parents[2])))))
+        dialog.exec()
+
+    def _evaluate_automatic(self):
+        if self.evaluate_automatic_button.isEnabled():
+            self._run('evaluate-all-existing', selection={'truths': self._matching_automatic_truths()})
+
+    def _matching_automatic_truths(self):
+        return [row for row in self.model['truths']
+                if tuple(row[:3]) in self._automatic_pairs and row[3] and Path(row[3]).is_file()]
+
+    def _show_automatic_evaluation(self):
+        if self._automatic_evaluation_path:
+            show_evaluation(self, self._current, self._automatic_evaluation_path, original_automatic=True)
+
     def _directory_changed(self):
         self._created_root = None
         self._project_revision += 1
         self.checked = False
+        self._path_issues = {}
         self._draft_dirty = False
         self._processing_dirty = False
         self._return_after_check = False
@@ -551,9 +792,12 @@ class RoadChangeWidget(QWidget):
             self._task_log_path = None
             self.advanced.hide()
             self.advanced.toggle.setChecked(False)
+            self.advanced_button.setProperty('expanded', False)
+            self.advanced_button.parentWidget()._relayout()
             self.log_panel.hide()
             self.log_toggle.setChecked(False)
-            self.log_toggle.setText('展开')
+            self.log_toggle.setText('')
+            self.log_toggle.setIcon(icon('right'))
             self.status.hide()
             self._show_record()
             self.configuration.load(self.model)
@@ -562,23 +806,88 @@ class RoadChangeWidget(QWidget):
             self._update_controls()
             self.open_timer.start()
 
-    def _invalidate_check(self):
+    def _invalidate_check(self, *, processing=True):
         if self._restoring:
             return
         self._project_revision += 1
         self.checked = False
-        if not self._draft_dirty:
+        self._preflight_error = False
+        if processing:
             self._processing_dirty = True
+            self.configuration.draft_status.setText('正在保存处理参数；开始处理时执行预检。局部重跑沿用原任务设置。')
         if hasattr(self, "status"):
             self._update_controls()
+        if processing:
+            self._autosave_configuration()
+
+    def _discard_configuration(self):
+        self._run_after_check = None
+        if self.busy or self.browsing:
+            return
+        self._restoring = True
+        self._saved_change_summary = ''
+        self.configuration.load(self.model)
+        self.output.edit.setText(self.model['output'])
+        saved = self.model.get('config', {}).get('plugin_processing_parameters', {})
+        for key, field in self.parameters.items():
+            field.setText(str(saved.get(key, {'pixel-size': '0.0', 'absolute': '2.0', 'ratio': '0.2', 'tolerance': '3.0'}[key])))
+        self._restoring = False
+        self._draft_dirty = self._processing_dirty = False
+        self.configuration.draft_status.setText('已恢复已保存配置，现有成果未改变。')
+        self.check_data()
 
     def _edited(self, *args):
         if self._restoring:
             return
         self._draft_dirty = True
         self._return_after_check = False
-        self._invalidate_check()
-        self._show_problems(["数据配置已修改，请保存并检查"])
+        self._invalidate_check(processing=False)
+        self._autosave_configuration()
+
+    def _autosave_configuration(self):
+        if self._restoring or not self.model.get('root') or not (self._draft_dirty or self._processing_dirty):
+            return True
+        if self.busy or self.browsing:
+            return False
+        from .ui.configuration_impact import describe_changes
+        impact = describe_changes(self.model, self.configuration.inputs())
+        previous = copy.deepcopy(self.model)
+        self._apply_corrections()
+        try:
+            ProjectState(self.model['root'], self.output.text()).remember_configuration(include_files=False)
+            saved = save_configuration(self.model, {key: field.text() for key, field in self.parameters.items()})
+        except (OSError, ValueError, TypeError) as exc:
+            self.model = previous
+            self._draft_dirty = True
+            self.configuration.draft_status.setText('自动保存失败，修改仍保留在页面：' + str(exc))
+            self._show_problems(['自动保存失败：' + str(exc)])
+            self.configuration.save_button.show()
+            self.configuration.discard_button.show()
+            return False
+        self._path_issues = changed_paths(previous, self.model, self._path_issues)
+        if self._result_keys and (self._processing_dirty or any(previous.get(k) != self.model.get(k) for k in ('areas','periods','truths','area_irmad_references','period_order'))):
+            self._configuration_status = 'changed'
+            self.configuration_note.setText('数据配置已修改，当前成果尚未更新。局部重跑仍采用上次任务设置。')
+        self.model['config'] = saved
+        # Saved lists are immutable inputs; keep the active editor and focus intact.
+        self.configuration._model['config'] = copy.deepcopy(saved)
+        self._draft_dirty = self._processing_dirty = False
+        self.configuration.save_button.hide()
+        self.configuration.discard_button.hide()
+        self.configuration.draft_status.setText('已保存；尚未进行运行前预检。\n' + impact)
+        self._validate_parameters()
+        self._update_controls()
+        return True
+
+    def closeEvent(self, event):
+        if self._preflight_active:
+            self.controller.cancel()
+        if self.configuration.has_pending_edit or not self._autosave_configuration():
+            self._show_configuration()
+            self.configuration.draft_status.setText('尚有未完成编辑或保存失败的修改，请处理后关闭。')
+            event.ignore()
+            return
+        super().closeEvent(event)
 
     def _request_package(self, request, callback):
         from threading import Event
@@ -607,6 +916,7 @@ class RoadChangeWidget(QWidget):
                     callback(value)
                 else:
                     self._return_after_check = False
+                    self._run_after_check = None
                     self._show_problems([error])
             self._update_controls()
         job.signals.completed.connect(lambda value: complete(value=value))
@@ -614,8 +924,14 @@ class RoadChangeWidget(QWidget):
         QThreadPool.globalInstance().start(job)
 
     def scan(self):
+        if self.busy or self.browsing:
+            return
         self.open_timer.stop()
-        if self.busy:
+        if self.busy or self.browsing:
+            return
+        if self._draft_dirty or self._processing_dirty or self.configuration.has_pending_edit:
+            self._show_configuration()
+            self.configuration.draft_status.setText('草稿已保留。请先保存并检查，或点击放弃修改后再刷新。')
             return
         if not self._project_directory:
             self._show_problems([])
@@ -668,24 +984,47 @@ class RoadChangeWidget(QWidget):
                                           for value in row[-1].splitlines() if value.strip())
         self.checked = False
 
-    def _save_and_check(self, *, return_to_main=True):
-        if self.busy or self.browsing or not self.model.get("root") or self.configuration.has_pending_edit:
+    def _save_check_and_run(self, *, update_existing=False):
+        if self.busy or self.browsing or not self.model.get('root') or self.configuration.has_pending_edit:
             return
-        self._project_revision += 1
-        self._apply_corrections()
+        if not self._save_and_check():
+            return
         try:
-            ProjectState(self.model['root'], self.output.text()).remember_configuration()
-            save_configuration(self.model, {key: field.text() for key, field in self.parameters.items()})
-            self.model = scan_project(self.model["root"])
-            self.configuration.load(self.model)
-            self._refresh_results()
-        except (OSError, ValueError, TypeError) as exc:
-            self._show_problems([f"项目配置保存失败：{exc}"])
+            issues = check_names(self.model) + check_parameters({k:f.text() for k,f in self.parameters.items()})
+            issues += list(self._path_issues.values())
+        except (OSError, ValueError, UnicodeError) as exc:
+            issues = [str(exc)]
+        if issues:
+            self._show_problems(issues)
             return
-        self._draft_dirty = False
-        self._processing_dirty = False
-        self._return_after_check = return_to_main
-        self.check_data()
+        self._run('all', selection={'update_existing': True} if update_existing else None)
+
+    def _save_and_check(self, *, return_to_main=True):
+        if self.busy or self.browsing or not self.model.get('root') or self.configuration.has_pending_edit:
+            return False
+        # Persist even a discovered legacy project, without loading any GIS runtime.
+        self._draft_dirty = True
+        if not self._autosave_configuration():
+            return False
+        self.model = scan_project(self.model['root'])
+        self.configuration.load(self.model)
+        self.configuration.draft_status.setText('已保存；开始处理时执行预检')
+        issues = self._validate_parameters()
+        self._refresh_results()
+        if issues:
+            self._show_configuration()
+            self.configuration.locate(issues[0])
+        elif return_to_main and self.model['areas']:
+            self._back_to_main()
+        return not issues
+
+    def _validate_parameters(self):
+        issues = check_parameters({k:f.text() for k,f in self.parameters.items()})
+        if not self.output.text().strip():
+            issues.append('成果目录不能为空')
+        issues = list(self._path_issues.values()) + check_names(self.model) + list(self.model.get('issues', [])) + issues
+        self._show_problems(issues)
+        return issues
 
     def _show_problems(self, issues):
         self.check_note.setText(issues[0] if issues else "")
@@ -694,82 +1033,28 @@ class RoadChangeWidget(QWidget):
         self._update_controls()
 
     def check_data(self):
-        if self.busy or not self.model.get("root"):
-            return
-        if self._draft_dirty:
-            self._show_problems(["数据配置已修改，请保存并检查"])
+        """Open/refresh only: names and referenced paths, no spatial/model preflight."""
+        if self.busy or not self.model.get('root'):
             return
         self.checked = False
-        model = copy.deepcopy(self.model)
-        data = self._data()
-        def inspect():
-            try:
-                local_issues = model.get("issues", []) + check_files(model)
-                if local_issues:
-                    return local_issues
-                return self.controller.inspect_data(data)
-            except Exception as exc:
-                # The existing check adapter can return stderr; expose its reason,
-                # not an entire traceback in the compact project area.
-                lines = [line.strip() for line in str(exc).splitlines() if line.strip()]
-                reason = lines[-1] if lines else "数据检查未返回报告"
-                for prefix in ("ValueError: ", "RuntimeError: ", "FileNotFoundError: "):
-                    reason = reason.removeprefix(prefix)
-                return [reason]
-        self._background(inspect, (), self._checked)
-
-    def _checked(self, issues):
-        report = issues if isinstance(issues, dict) else {}
-        if isinstance(issues, dict):
-            issues = issues.get("issues", [])
-        if not issues:
-            references = report.get('area_irmad_references', self.model.get('area_irmad_references', {}))
-            issues = [f'{area}：未能自动确定参考期，请手动选择参考期' for area, _ in self.model['areas']
-                      if references.get(area) not in {p for a, p, _ in self.model['periods'] if a == area}]
-            if not issues and report.get('reference_selections'):
-                try:
-                    model = copy.deepcopy(self.model)
-                    model['area_irmad_references'] = references
-                    model['automatic_reference_selections'] = {
-                        **model.get('config', {}).get('automatic_reference_selections', {}),
-                        **report['reference_selections']}
-                    store = ProjectState(model['root'], self.output.text())
-                    store.remember_configuration()
-                    config = save_configuration(model, {key: field.text() for key, field in self.parameters.items()})
-                    self.model = model
-                    self.model['config'] = config
-                    self.configuration.load(self.model)
-                except (OSError, ValueError, TypeError) as exc:
-                    issues = [f'自动选择的参考期保存失败：{exc}']
-        issues = list(dict.fromkeys(issues))
-        if not issues and self._processing_dirty:
-            try:
-                ProjectState(self.model['root'], self.output.text()).remember_configuration()
-                self.model['output'] = self.output.text()
-                save_configuration(self.model, {key: field.text() for key, field in self.parameters.items()})
-                self._processing_dirty = False
-            except (OSError, ValueError, TypeError) as exc:
-                issues = [f'处理参数保存失败：{exc}']
-        self.checked = not issues
-        self._show_problems(issues)
-        self._refresh_results()
-        self.state_text.setText("待配置" if issues else "")
-        self._update_controls()
-        if self._return_after_check:
-            self._return_after_check = False
-            if self.checked:
-                self._back_to_main()
-            else:
-                self._show_configuration()
-                if issues:
-                    self.configuration.locate(issues[0])
+        self._preflight_error = False
+        try:
+            self._path_issues = changed_paths(None, self.model)
+        except (OSError, ValueError, UnicodeError) as exc:
+            self._path_issues = {('read',): str(exc)}
+        self._validate_parameters()
+        self.configuration.draft_status.setText('已保存；尚未进行运行前预检')
 
     def _set_current(self, current):
         self._current = current
 
     def _data(self):
+        automatic = self.model.get('config', {}).get('automatic_reference_selections', {})
+        references = {a: p for a, p in self.model.get('area_irmad_references', {}).items()
+                      if automatic.get(a, {}).get('period') != p}
         return dict(project_root=self.model.get('root', ''),
-                    area_irmad_references=self.model.get('area_irmad_references', {}),
+                    area_irmad_references=references,
+                    period_order=self.model.get('period_order', 'name'),
                     areas=self.model['areas'], periods=self.model['periods'], truths=self.model['truths'],
                     output=self.output.text(), profile='fast',
                     evaluate=any(Path(row[-1]).is_file() for row in self.model['truths']),
@@ -785,15 +1070,17 @@ class RoadChangeWidget(QWidget):
         self.project_entry.setVisible(not opened)
         self.project_details.setVisible(opened)
         self.project_group.setTitle('项目' if opened else '')
-        for section in (self.processing_group, self.result_group, self.footer, self.logs_button, self.more_button, self.log_bar):
+        for section in (self.processing_group, self.results_panel, self.result_group, self.footer, self.more_button, self.log_bar):
             section.setVisible(opened)
         self.new_button.setEnabled(available)
         self.new_project_action.setEnabled(available)
         self.open_button.setEnabled(available)
         self.switch_button.setEnabled(available)
+        self.project_picker.setEnabled(available)
         self.creation.body.setEnabled(available)
         self.creation.save_button.setEnabled(available)
         self.configuration.body.setEnabled(available)
+        self.configuration.discard_button.setEnabled(available and opened)
         package_busy = self.browsing and getattr(self, '_package_cancel', None) is not None
         self.configuration.cancel_package_button.setVisible(package_busy)
         self.configuration.back_button.setEnabled(not package_busy)
@@ -802,12 +1089,18 @@ class RoadChangeWidget(QWidget):
         self.advanced.setEnabled(available)
         self.output.setEnabled(available)
         self.rescan_action.setEnabled(available and opened)
-        self.restart_action.setEnabled(available and opened and self.checked)
+        self.restart_action.setEnabled(available and opened)
         compatible = bool(self._current) and self._current['data'].get('execution_profile') == 'fast'
         self.update_button.setVisible(bool(self._current))
-        self.update_button.setEnabled(available and self.checked and compatible)
+        self.update_button.setEnabled(available and compatible)
         self.review_button.setEnabled(available and not self._resume_task and
                                       any(p['result_type'] == 'road_change' for p in self._result_payloads))
+        self.analysis_button.setEnabled(bool(self._automatic_analysis))
+        self.analysis_button.setVisible(bool(self._automatic_analysis))
+        self.evaluate_automatic_button.setEnabled(
+            available and not self._resume_task and bool(self._matching_automatic_truths()))
+        self.automatic_evaluation_button.setEnabled(bool(self._automatic_evaluation_path))
+        self.automatic_evaluation_button.setVisible(bool(self._automatic_evaluation_path))
         self.update_page.body.setEnabled(available)
         self.update_page.save_button.setEnabled(self.update_button.isEnabled() and bool(self.update_page.scope))
         self.cancel_button.setVisible(self.busy)
@@ -823,8 +1116,7 @@ class RoadChangeWidget(QWidget):
             state, title, description = 'running', '', '道路变化检测正在处理'
         elif self.browsing:
             state, title, description = 'checking', '正在检查', '正在读取项目并检查数据'
-            if any(not self.model.get('area_irmad_references', {}).get(area) for area, _ in self.model['areas']):
-                description = '正在试跑少量窗口，比较各期提取的道路长度（首次需加载模型）'
+
         elif self._resume_task:
             local = self._resume_task.get('action', 'all') != 'all'
             state, title = 'resume', '继续重跑' if local else '继续处理'
@@ -838,8 +1130,8 @@ class RoadChangeWidget(QWidget):
             description += '\n也可选择“局部重跑”重新指定处理范围'
         elif not self.model['areas']:
             state, title, description = 'unconfigured', '配置数据', '项目尚未配置数据'
-        elif not self.checked:
-            state, title, description = 'problem', '修正数据', '请修正数据配置后再处理'
+        elif self.check_note.text():
+            state, title, description = 'problem', '修正数据', '请修正提示的配置问题'
         elif self._last_error:
             state, title, description = 'failed', '重试处理', '上次处理未完成'
         elif self._result_keys and self._project_operation.get('status') == 'completed':
@@ -847,7 +1139,7 @@ class RoadChangeWidget(QWidget):
             if self._configuration_status == 'changed':
                 state, title = 'outdated', '更新成果'
         else:
-            state, title, description = 'ready', '开始处理', '项目数据已就绪'
+            state, title, description = 'ready', '开始处理', '开始处理时执行预检'
         self.ui_state = state
         self.run_button.setText(title)
         self.run_button.setVisible(opened and not self.busy and state != 'completed')
@@ -856,8 +1148,11 @@ class RoadChangeWidget(QWidget):
         self.processing_hint.setVisible(bool(description))
         self.process_badge.setText({'running': '进行中', 'completed': '已完成', 'resume': '失败，可继续' if self._last_error else '未完成', 'failed': '失败',
             'ready': '可开始', 'checking': '检查中', 'problem': '待修正', 'unconfigured': '待配置', 'outdated': '待更新'}.get(state, ''))
-        self.data_state.setText('尚未配置' if not self.model['areas'] else '检查中' if self.browsing else '数据已就绪' if self.checked else '数据有问题')
-        for badge, status in ((self.data_state, 'success' if self.checked else 'neutral'),
+        self.process_badge.setVisible(state != 'completed')
+        self.data_state.setText('尚未配置' if not self.model['areas'] else '预检中' if self._preflight_active else '读取中' if self.browsing else '配置有错误' if self.check_note.text() else '预检失败' if self._preflight_error else '预检通过' if self.checked else '已保存 · 尚未预检')
+        self.data_state.setVisible(self.browsing or self._preflight_active or not self.checked)
+        self.project_name.setToolTip(self.project_name.toolTip() + '\n' + self.summary.text())
+        for badge, status in ((self.data_state, 'running' if self.browsing else 'success' if self.checked else 'warning' if self.check_note.text() else 'neutral'),
                               (self.process_badge, 'success' if state == 'completed' else 'error' if state == 'failed' or (state == 'resume' and self._last_error) else 'warning' if state == 'outdated' else 'running' if self.busy else 'neutral')):
             if badge.property('status') != status:
                 badge.setProperty('status', status)
@@ -866,14 +1161,24 @@ class RoadChangeWidget(QWidget):
         self.check_note.setVisible(bool(self.check_note.text()))
         if self._result_keys and (self._draft_dirty or self._processing_dirty):
             self.configuration_note.setText('配置已修改，当前成果尚未更新。')
-        self.configuration_note.setVisible(bool(self.configuration_note.text()))
+        self.configuration_note.setVisible(bool(self.configuration_note.text()) and
+            (self._configuration_status == 'changed' or self._draft_dirty or self._processing_dirty))
+        self.locate_button.setToolTip(self.result_summary.text() + '\n' + self.configuration_note.text())
         self.evaluation_note.setVisible(bool(self.evaluation_note.text()))
         self._render_task_state()
 
     def _run(self, action, resume=False, selection=None):
-        if self.busy or self.browsing or (not self.checked and not resume):
+        if self.configuration.has_pending_edit:
+            self._show_configuration()
+            self.configuration.draft_status.setText('请先应用或取消期次编辑／导入，再开始运行。')
+            return
+        if self.busy or self.browsing:
             return
         self._action = action
+        self._preflight_active = action == 'all' and not resume
+        if self._preflight_active:
+            self._preflight_error = False
+        self._preflight_revision = self._project_revision
         self.busy = True
         self.state_text.setText('正在启动')
         self.stage_text.setText('准备输入')
@@ -886,7 +1191,7 @@ class RoadChangeWidget(QWidget):
         data['resume'] = resume
         if action == 'all' and not resume:
             try:
-                ProjectState(self.model['root'], self.output.text()).remember_configuration()
+                ProjectState(self.model['root'], self.output.text()).remember_configuration(include_files=False)
                 save_configuration(self.model, {key: field.text() for key, field in self.parameters.items()})
             except (OSError, ValueError) as exc:
                 self._failed({'message': str(exc), 'detail': '配置保存失败'})
@@ -939,6 +1244,8 @@ class RoadChangeWidget(QWidget):
 
     def _progress(self, payload):
         event = payload.get("event", {})
+        if self._preflight_active:
+            self.progress_note.setText(payload.get('message') or payload.get('stage') or '运行前预检')
         if event.get('kind')=='warning' and event.get('status')=='completed_with_warnings':
             self.progress_note.setText(event.get('message','测宽完成，部分道路使用估计宽度'))
             self.log_panel.set_error(event.get('message','')+'\n'+event.get('details',''))
@@ -993,6 +1300,10 @@ class RoadChangeWidget(QWidget):
         self.stage_text.setText(recorded_stage(payloads))
 
     def _failed(self, payload):
+        was_preflight = self._preflight_active
+        self._preflight_error = was_preflight or bool(payload.get('preflight'))
+        self._preflight_active = False
+        self.checked = False if was_preflight else self.checked
         self.busy = False
         self.timer.stop()
         self.state_text.setText("失败")
@@ -1008,6 +1319,9 @@ class RoadChangeWidget(QWidget):
             self._show_logs()
 
     def _finished(self, payload):
+        was_preflight = self._preflight_active
+        self._preflight_active = False
+        self.checked = False if was_preflight else self.checked
         self.busy = False
         self._tick()
         self.timer.stop()
@@ -1018,11 +1332,16 @@ class RoadChangeWidget(QWidget):
             self.progress.setValue(1000)
         self.progress_note.setText("成果已生成" if finished else "已停止，已完成成果可供续跑")
         self.status.setText("处理完成，当前成果已生成" if finished else "任务已取消")
+        if finished and self._action == 'evaluate-all-existing':
+            self.progress_note.setText('原始自动成果评价已生成')
+            self.status.setText('原始自动成果评价已完成')
         if finished and payload.get('width_warnings'):
             self.progress_note.setText('测宽完成，部分道路使用估计宽度；请查看日志中的质量详情')
             self.status.setText('处理完成，存在测宽警告')
         self._log({**payload, "message": self.state_text.text()})
         self._refresh_results(latest=True)
+        if was_preflight:
+            self.progress_note.setText('预检已取消，现有成果保持不变')
         self._update_controls()
 
     def _reset_results(self):
@@ -1033,10 +1352,14 @@ class RoadChangeWidget(QWidget):
         self.metric_cards.refresh()
         self.evaluation_note.setText('未评价')
         self._evaluation_path = None
+        self._automatic_analysis = None
+        self._automatic_evaluation_path = None
+        self._automatic_pairs = set()
         self.report_button.setEnabled(False)
         self.configuration_note.clear()
         self.locate_button.setEnabled(False)
         self.review_button.setEnabled(False)
+        self.entity_export_button.setEnabled(False)
 
     def _refresh_results(self, latest=False):
         self.result_timer.stop()
@@ -1051,6 +1374,17 @@ class RoadChangeWidget(QWidget):
             self._reset_results()
             self._result_payloads = formal_results(store)
             self._result_keys = {(p['result_type'], p['path']) for p in self._result_payloads}
+            analysis = (self._current or {}).get('data', {}).get('automatic_analysis')
+            if analysis and Path(analysis).is_file():
+                self._automatic_analysis = Path(analysis)
+                report = read_json(self._automatic_analysis.with_name('automatic_analysis.json'))
+                self._automatic_pairs = {(c['grid'], c['before_period'], c['after_period'])
+                                         for area in report['areas'] for c in area['changes']}
+                pointer = self._automatic_analysis.with_name('latest_automatic_evaluation.json')
+                if pointer.is_file():
+                    path = read_json(pointer).get('aggregate_metrics')
+                    if path and Path(path).is_file():
+                        self._automatic_evaluation_path = Path(path)
             periods, changes = set(), set()
             for product in self._result_payloads:
                 meta = product.get('metadata', {})
@@ -1072,6 +1406,7 @@ class RoadChangeWidget(QWidget):
             elif not self.model['truths']:
                 self.evaluation_note.setText('未配置真值数据，未评价。')
             self.locate_button.setEnabled(bool(self._result_keys))
+            self.entity_export_button.setEnabled(bool((self._current or {}).get('data', {}).get('temporal_results')))
             freshness = store.configuration_status()
             self._configuration_status = freshness
             self.configuration_note.setText(

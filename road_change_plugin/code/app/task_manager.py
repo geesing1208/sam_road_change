@@ -148,6 +148,25 @@ def ordered_period_pairs(period_rows: list[tuple[str, str]]) -> tuple[list[tuple
     pairs = [(before[0], after[0]) for before, after in zip(periods, periods[1:])]
     return periods, pairs
 
+def plugin_update_areas(prior, current, references):
+    """Plan workspace invalidation for a preflighted configuration update."""
+    from dependency_identity import dependency_identity_equal
+
+    previous = prior.get('area_input_stamps', {})
+    active = current['area_input_stamps']
+    old_refs = prior.get('irmad', {}).get('reference_period', {})
+    refs = json.loads(references) if isinstance(references, str) else references
+    if (any(prior.get(key) != current.get(key) for key in (
+            'pipeline_version', 'device', 'pixel_size', 'rescale', 'junction_node_mode', 'width_method'))
+            or not dependency_identity_equal(prior.get('checkpoint'), current.get('checkpoint'), kind='checkpoint')
+            or not dependency_identity_equal(prior.get('config'), current.get('config'), kind='config')):
+        return set(active)
+    return {area for area in active if previous.get(area) != active[area]
+            or prior['grids'].get(area) != current['grids'][area]
+            or list(prior['grids'].get(area, {})) != list(current['grids'][area])
+            or old_refs.get(area) != refs.get(area)}
+
+
 def build_pipeline_command(
     *, mode: str, output_root: str, checkpoint: str, config: str, device: str,
     pixel_size: str, rescale: str, absolute: str, ratio: str, tolerance: str,
@@ -180,12 +199,13 @@ def build_pipeline_command(
         seen_areas = set()
         for raw_name, raw_path in area_rows:
             name = str(raw_name).strip()
-            area = Path(str(raw_path).strip()).expanduser()
+            value = str(raw_path).strip()
+            area = Path(value).expanduser() if value else None
             if not name or name in seen_areas:
                 raise ValueError(f"验证区名称为空或重复：{name}")
-            if not area.is_file():
+            if area is not None and not area.is_file():
                 raise ValueError(f"请选择存在的验证区 SHP 文件：{area}")
-            if area.suffix.lower() != USER_VECTOR_SUFFIX:
+            if area is not None and area.suffix.lower() != USER_VECTOR_SUFFIX:
                 raise ValueError("验证区必须使用 SHP 文件（.shp）。")
             seen_areas.add(name)
             normalized_areas.append((name, area))
@@ -216,17 +236,13 @@ def build_pipeline_command(
             (name, before, after) for name, _area in normalized_areas
             for before, after in pairs_by_area[name]
         }
-        if (
-            evaluate and execution_profile != "fast"
-            and (set(truth_map) != expected_truths or any(not truth_map.get(key) for key in expected_truths))
-        ):
-            missing = [f"{name} / {before} → {after}" for name, before, after in sorted(expected_truths) if not truth_map.get((name, before, after))]
-            raise ValueError("请为每个相邻期次选择变化真值：" + "、".join(missing or ["期次对应关系不一致"]))
+        if set(truth_map) - expected_truths:
+            raise ValueError("真值数据的期次未对应相邻变化对")
         for name, area in normalized_areas:
-            if legacy_single_area:
+            if legacy_single_area and area is not None:
                 args.extend(("--validation-area", str(area)))
             else:
-                args.extend(("--validation-area", name, str(area)))
+                args.extend(("--validation-area", name, str(area) if area is not None else ""))
             for period, source in ordered_by_area[name]:
                 args.extend(("--period", period, source) if legacy_single_area else ("--period", name, period, source))
         if truth_map:
@@ -244,7 +260,7 @@ def build_pipeline_command(
                         ("--truth", before, after, str(truth)) if legacy_single_area
                         else ("--truth", name, before, after, str(truth))
                     )
-        if not evaluate:
+        if not evaluate or not any(truth_map.values()):
             args.append("--no-evaluation")
         if truth_map and str(truth_type_field).strip():
             args.extend(("--truth-type-field", str(truth_type_field).strip()))

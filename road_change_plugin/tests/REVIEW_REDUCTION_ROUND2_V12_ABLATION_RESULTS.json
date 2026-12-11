@@ -1,0 +1,2425 @@
+{
+  "status": "withdrawn_experiment",
+  "implementation": "v12",
+  "current_worktree_implementation": "baseline_detector_plus_uncertainty_safety_and_complete_gt_review",
+  "final_package_created": false,
+  "independent_validation": false,
+  "scope": "Both supplied projects have been inspected; these are development comparisons, not independent generalization estimates.",
+  "baseline": "Plugtest: original HEAD detector on identical freshly exported period products. Othertest: the fully recorded v9 safety run on identical fixed products. Historical cached runs are separate.",
+  "pairs": [
+    {
+      "pair": "20230416_to_20240106",
+      "before_count": 74,
+      "after_count": 362,
+      "reduction": -3.891891891891892,
+      "before_coverage": {
+        "total": 8,
+        "zero": 7,
+        "tiny": 1,
+        "partial": 0,
+        "majority": 0,
+        "at_least_99pct": 0
+      },
+      "after_coverage": {
+        "total": 8,
+        "zero": 7,
+        "tiny": 1,
+        "partial": 0,
+        "majority": 0,
+        "at_least_99pct": 0
+      },
+      "objects": [
+        {
+          "reference_id": 0,
+          "kind": "narrowed",
+          "before": 0.0,
+          "after": 0.0,
+          "after_3m": 0.0,
+          "matches": []
+        },
+        {
+          "reference_id": 1,
+          "kind": "narrowed",
+          "before": 0.0,
+          "after": 0.0,
+          "after_3m": 0.0,
+          "matches": []
+        },
+        {
+          "reference_id": 2,
+          "kind": "added",
+          "before": 0.0,
+          "after": 0.0,
+          "after_3m": 0.0,
+          "matches": []
+        },
+        {
+          "reference_id": 3,
+          "kind": "added",
+          "before": 0.0,
+          "after": 0.0,
+          "after_3m": 0.0,
+          "matches": []
+        },
+        {
+          "reference_id": 4,
+          "kind": "added",
+          "before": 0.08662761997965839,
+          "after": 0.09162284616802747,
+          "after_3m": 0.10034644458062401,
+          "matches": [
+            {
+              "candidate_id": 330,
+              "reference_area_coverage_3m": 0.10034644458062401
+            }
+          ]
+        },
+        {
+          "reference_id": 5,
+          "kind": "added",
+          "before": 0.0,
+          "after": 0.0,
+          "after_3m": 0.0,
+          "matches": []
+        },
+        {
+          "reference_id": 6,
+          "kind": "added",
+          "before": 0.0,
+          "after": 0.0,
+          "after_3m": 0.0,
+          "matches": []
+        },
+        {
+          "reference_id": 7,
+          "kind": "widened",
+          "before": 0.0,
+          "after": 0.0,
+          "after_3m": 0.0,
+          "matches": []
+        }
+      ],
+      "positive_geometry_losses": [],
+      "explicit_reject_before": [],
+      "explicit_reject_after": [],
+      "reference_unchanged": true,
+      "before_evidence": "_work\\review_reduction_20261102\\round2\\baseline_refreshed\\20230416_to_20240106\\benchmark.json",
+      "after_evidence": "_work\\review_reduction_20261102\\round2\\v12_boundary_pair\\benchmark.json",
+      "input_json_sha256": "4b379568b7ddeb0c564812fd7033716e65cf7d24e5f67aa9fb1f5157a7ded624",
+      "temporal_inputs_identical": true,
+      "executed_after_module_hashes": {}
+    },
+    {
+      "pair": "20250118_to_20260203",
+      "before_count": 166,
+      "after_count": 294,
+      "reduction": -0.7710843373493976,
+      "before_coverage": {
+        "total": 4,
+        "zero": 4,
+        "tiny": 0,
+        "partial": 0,
+        "majority": 0,
+        "at_least_99pct": 0
+      },
+      "after_coverage": {
+        "total": 4,
+        "zero": 4,
+        "tiny": 0,
+        "partial": 0,
+        "majority": 0,
+        "at_least_99pct": 0
+      },
+      "objects": [
+        {
+          "reference_id": 3,
+          "kind": "added",
+          "before": 0.0,
+          "after": 0.0,
+          "after_3m": 0.0,
+          "matches": []
+        },
+        {
+          "reference_id": 4,
+          "kind": "added",
+          "before": 0.0,
+          "after": 0.0,
+          "after_3m": 0.0,
+          "matches": []
+        },
+        {
+          "reference_id": 6,
+          "kind": "removed",
+          "before": 0.0,
+          "after": 0.0,
+          "after_3m": 0.0,
+          "matches": []
+        },
+        {
+          "reference_id": 9,
+          "kind": "widened",
+          "before": 0.0,
+          "after": 0.0,
+          "after_3m": 0.0,
+          "matches": []
+        }
+      ],
+      "positive_geometry_losses": [],
+      "explicit_reject_before": [
+        {
+          "reference_id": 0,
+          "kind": "added",
+          "area_m2": 910.4973628229767,
+          "matches": [
+            {
+              "candidate_id": 63,
+              "reference_area_coverage_3m": 1.000000000000001
+            }
+          ],
+          "area_coverage": 1.000000000000001,
+          "area_coverage_3m": 1.000000000000001
+        },
+        {
+          "reference_id": 1,
+          "kind": "added",
+          "area_m2": 3142.932568325077,
+          "matches": [
+            {
+              "candidate_id": 65,
+              "reference_area_coverage_3m": 1.0
+            }
+          ],
+          "area_coverage": 0.9264226570272875,
+          "area_coverage_3m": 1.0
+        },
+        {
+          "reference_id": 2,
+          "kind": "added",
+          "area_m2": 3036.613980062709,
+          "matches": [
+            {
+              "candidate_id": 107,
+              "reference_area_coverage_3m": 0.9999999999999999
+            }
+          ],
+          "area_coverage": 0.5879168977557001,
+          "area_coverage_3m": 0.9999999999999999
+        },
+        {
+          "reference_id": 5,
+          "kind": "removed",
+          "area_m2": 999.6075423442184,
+          "matches": [
+            {
+              "candidate_id": 22,
+              "reference_area_coverage_3m": 0.9999999999999996
+            }
+          ],
+          "area_coverage": 0.9998552700266933,
+          "area_coverage_3m": 0.9999999999999996
+        },
+        {
+          "reference_id": 7,
+          "kind": "removed",
+          "area_m2": 131.60472980170175,
+          "matches": [],
+          "area_coverage": 0.0,
+          "area_coverage_3m": 0.0
+        },
+        {
+          "reference_id": 8,
+          "kind": "removed",
+          "area_m2": 1703.2925758397819,
+          "matches": [
+            {
+              "candidate_id": 47,
+              "reference_area_coverage_3m": 1.0
+            }
+          ],
+          "area_coverage": 0.9997363249704535,
+          "area_coverage_3m": 1.0
+        }
+      ],
+      "explicit_reject_after": [
+        {
+          "reference_id": 0,
+          "kind": "added",
+          "area_m2": 910.4973628229767,
+          "matches": [
+            {
+              "candidate_id": 165,
+              "reference_area_coverage_3m": 1.000000000000001
+            }
+          ],
+          "area_coverage": 1.000000000000001,
+          "area_coverage_3m": 1.000000000000001
+        },
+        {
+          "reference_id": 1,
+          "kind": "added",
+          "area_m2": 3142.932568325077,
+          "matches": [
+            {
+              "candidate_id": 167,
+              "reference_area_coverage_3m": 1.0
+            }
+          ],
+          "area_coverage": 0.9264226570272875,
+          "area_coverage_3m": 1.0
+        },
+        {
+          "reference_id": 2,
+          "kind": "added",
+          "area_m2": 3036.613980062709,
+          "matches": [
+            {
+              "candidate_id": 220,
+              "reference_area_coverage_3m": 0.9999999999999999
+            }
+          ],
+          "area_coverage": 0.5879168977557001,
+          "area_coverage_3m": 0.9999999999999999
+        },
+        {
+          "reference_id": 5,
+          "kind": "removed",
+          "area_m2": 999.6075423442184,
+          "matches": [
+            {
+              "candidate_id": 69,
+              "reference_area_coverage_3m": 0.9999999999999996
+            }
+          ],
+          "area_coverage": 0.9998552700266933,
+          "area_coverage_3m": 0.9999999999999996
+        },
+        {
+          "reference_id": 7,
+          "kind": "removed",
+          "area_m2": 131.60472980170175,
+          "matches": [],
+          "area_coverage": 0.0,
+          "area_coverage_3m": 0.0
+        },
+        {
+          "reference_id": 8,
+          "kind": "removed",
+          "area_m2": 1703.2925758397819,
+          "matches": [
+            {
+              "candidate_id": 138,
+              "reference_area_coverage_3m": 1.0
+            }
+          ],
+          "area_coverage": 0.9997363249705035,
+          "area_coverage_3m": 1.0
+        }
+      ],
+      "reference_unchanged": true,
+      "before_evidence": "_work\\review_reduction_20261102\\round2\\baseline_refreshed\\20250118_to_20260203\\benchmark.json",
+      "after_evidence": "_work\\review_reduction_20261102\\round2\\v12_refreshed\\20250118_to_20260203\\benchmark.json",
+      "input_json_sha256": "f382d1db93b5536216bce3631d23272d7a5edd1b1d78b25eeee0e3cca1d5315a",
+      "temporal_inputs_identical": true,
+      "executed_after_module_hashes": {
+        "code/engine/fast_multitemporal.py": "2486e330501a4bc994546e6f832499293a3b1429fcc9e4626b0624b3a6490fd0",
+        "code/engine/fast_patch_verification.py": "65b449bb02b6978618cd4138afe1f2e850160c13c36b004ea0ccce432b1ada00",
+        "code/engine/fast_candidate_publication.py": "1c804a99b6dbb005b565e2c17c53e62ef720d1e7b74e5a683f3853adaf632a3c",
+        "code/engine/fast_auto_v2.py": "f6f2164facfca844afd7e85787634dabe8243e89279c75d3b72404a6793289cc"
+      }
+    }
+  ],
+  "othertest": {
+    "pair": "othertest",
+    "before_count": 84,
+    "after_count": 88,
+    "reduction": -0.04761904761904767,
+    "before_coverage": {
+      "total": 18,
+      "zero": 0,
+      "tiny": 0,
+      "partial": 0,
+      "majority": 0,
+      "at_least_99pct": 18
+    },
+    "after_coverage": {
+      "total": 18,
+      "zero": 0,
+      "tiny": 0,
+      "partial": 0,
+      "majority": 0,
+      "at_least_99pct": 18
+    },
+    "objects": [
+      {
+        "reference_id": 0,
+        "kind": "removed",
+        "before": 1.0000000000000004,
+        "after": 1.0000000000000004,
+        "after_3m": 1.0000000000000004,
+        "matches": [
+          {
+            "candidate_id": 0,
+            "reference_area_coverage_3m": 1.0000000000000004
+          }
+        ]
+      },
+      {
+        "reference_id": 1,
+        "kind": "removed",
+        "before": 1.0,
+        "after": 1.0,
+        "after_3m": 1.0,
+        "matches": [
+          {
+            "candidate_id": 1,
+            "reference_area_coverage_3m": 1.0
+          }
+        ]
+      },
+      {
+        "reference_id": 2,
+        "kind": "removed",
+        "before": 1.0000000000000002,
+        "after": 1.0000000000000002,
+        "after_3m": 1.0000000000000002,
+        "matches": [
+          {
+            "candidate_id": 2,
+            "reference_area_coverage_3m": 1.0000000000000002
+          }
+        ]
+      },
+      {
+        "reference_id": 10,
+        "kind": "removed",
+        "before": 0.9999999999999996,
+        "after": 0.9999999999999996,
+        "after_3m": 0.9999999999999996,
+        "matches": [
+          {
+            "candidate_id": 10,
+            "reference_area_coverage_3m": 0.9999999999999996
+          }
+        ]
+      },
+      {
+        "reference_id": 38,
+        "kind": "removed",
+        "before": 1.0000000000000004,
+        "after": 1.0000000000000004,
+        "after_3m": 1.0000000000000004,
+        "matches": [
+          {
+            "candidate_id": 41,
+            "reference_area_coverage_3m": 1.0000000000000004
+          }
+        ]
+      },
+      {
+        "reference_id": 39,
+        "kind": "removed",
+        "before": 1.0000000000000007,
+        "after": 1.0000000000000007,
+        "after_3m": 1.0000000000000007,
+        "matches": [
+          {
+            "candidate_id": 24,
+            "reference_area_coverage_3m": 1.0000000000000007
+          }
+        ]
+      },
+      {
+        "reference_id": 41,
+        "kind": "removed",
+        "before": 0.9999999999999991,
+        "after": 0.9999999999999991,
+        "after_3m": 0.9999999999999991,
+        "matches": [
+          {
+            "candidate_id": 43,
+            "reference_area_coverage_3m": 0.9999999999999991
+          }
+        ]
+      },
+      {
+        "reference_id": 49,
+        "kind": "added",
+        "before": 1.0,
+        "after": 1.0,
+        "after_3m": 1.0,
+        "matches": [
+          {
+            "candidate_id": 51,
+            "reference_area_coverage_3m": 1.0
+          }
+        ]
+      },
+      {
+        "reference_id": 52,
+        "kind": "added",
+        "before": 1.0,
+        "after": 1.0,
+        "after_3m": 1.0,
+        "matches": [
+          {
+            "candidate_id": 54,
+            "reference_area_coverage_3m": 1.0
+          }
+        ]
+      },
+      {
+        "reference_id": 53,
+        "kind": "added",
+        "before": 1.0000000000000002,
+        "after": 1.0000000000000002,
+        "after_3m": 1.0000000000000002,
+        "matches": [
+          {
+            "candidate_id": 55,
+            "reference_area_coverage_3m": 1.0000000000000002
+          }
+        ]
+      },
+      {
+        "reference_id": 57,
+        "kind": "added",
+        "before": 0.9999999999999997,
+        "after": 0.9999999999999997,
+        "after_3m": 0.9999999999999997,
+        "matches": [
+          {
+            "candidate_id": 59,
+            "reference_area_coverage_3m": 0.9999999999999997
+          }
+        ]
+      },
+      {
+        "reference_id": 63,
+        "kind": "added",
+        "before": 1.0000000000000002,
+        "after": 1.0000000000000002,
+        "after_3m": 1.0000000000000002,
+        "matches": [
+          {
+            "candidate_id": 65,
+            "reference_area_coverage_3m": 1.0000000000000002
+          }
+        ]
+      },
+      {
+        "reference_id": 67,
+        "kind": "added",
+        "before": 1.0,
+        "after": 1.0,
+        "after_3m": 1.0,
+        "matches": [
+          {
+            "candidate_id": 70,
+            "reference_area_coverage_3m": 1.0
+          }
+        ]
+      },
+      {
+        "reference_id": 70,
+        "kind": "added",
+        "before": 0.9999999999999988,
+        "after": 0.9999999999999988,
+        "after_3m": 0.9999999999999988,
+        "matches": [
+          {
+            "candidate_id": 74,
+            "reference_area_coverage_3m": 0.9999999999999988
+          }
+        ]
+      },
+      {
+        "reference_id": 71,
+        "kind": "added",
+        "before": 1.0000000000000007,
+        "after": 1.0000000000000007,
+        "after_3m": 1.0000000000000007,
+        "matches": [
+          {
+            "candidate_id": 75,
+            "reference_area_coverage_3m": 1.0000000000000007
+          }
+        ]
+      },
+      {
+        "reference_id": 75,
+        "kind": "added",
+        "before": 0.9999999999999998,
+        "after": 0.9999999999999998,
+        "after_3m": 0.9999999999999998,
+        "matches": [
+          {
+            "candidate_id": 79,
+            "reference_area_coverage_3m": 0.9999999999999998
+          }
+        ]
+      },
+      {
+        "reference_id": 80,
+        "kind": "added",
+        "before": 0.9999999999999992,
+        "after": 0.9999999999999992,
+        "after_3m": 0.9999999999999992,
+        "matches": [
+          {
+            "candidate_id": 84,
+            "reference_area_coverage_3m": 0.9999999999999992
+          }
+        ]
+      },
+      {
+        "reference_id": 81,
+        "kind": "added",
+        "before": 0.9999999999999931,
+        "after": 0.9918162959665973,
+        "after_3m": 0.9992024505801578,
+        "matches": [
+          {
+            "candidate_id": 85,
+            "reference_area_coverage_3m": 0.9992024505801578
+          }
+        ]
+      }
+    ],
+    "positive_geometry_losses": [
+      {
+        "reference_id": 81,
+        "kind": "added",
+        "before": 0.9999999999999931,
+        "after": 0.9918162959665973,
+        "after_3m": 0.9992024505801578,
+        "matches": [
+          {
+            "candidate_id": 85,
+            "reference_area_coverage_3m": 0.9992024505801578
+          }
+        ]
+      }
+    ],
+    "explicit_reject_before": [
+      {
+        "reference_id": 3,
+        "kind": "removed",
+        "area_m2": 2340.8492733268467,
+        "matches": [
+          {
+            "candidate_id": 3,
+            "reference_area_coverage_3m": 1.0000000000000018
+          }
+        ],
+        "area_coverage": 1.0000000000000018,
+        "area_coverage_3m": 1.0000000000000018
+      },
+      {
+        "reference_id": 4,
+        "kind": "removed",
+        "area_m2": 1608.0287692168667,
+        "matches": [
+          {
+            "candidate_id": 4,
+            "reference_area_coverage_3m": 1.0000000000000004
+          }
+        ],
+        "area_coverage": 1.0000000000000004,
+        "area_coverage_3m": 1.0000000000000004
+      },
+      {
+        "reference_id": 5,
+        "kind": "removed",
+        "area_m2": 786.3935435131323,
+        "matches": [
+          {
+            "candidate_id": 5,
+            "reference_area_coverage_3m": 0.9999999999999986
+          }
+        ],
+        "area_coverage": 0.9999999999999986,
+        "area_coverage_3m": 0.9999999999999986
+      },
+      {
+        "reference_id": 6,
+        "kind": "removed",
+        "area_m2": 8680.026885916368,
+        "matches": [
+          {
+            "candidate_id": 6,
+            "reference_area_coverage_3m": 0.9999999999999998
+          }
+        ],
+        "area_coverage": 0.9999999999999998,
+        "area_coverage_3m": 0.9999999999999998
+      },
+      {
+        "reference_id": 7,
+        "kind": "removed",
+        "area_m2": 557.2770589710103,
+        "matches": [
+          {
+            "candidate_id": 7,
+            "reference_area_coverage_3m": 0.9999999999999993
+          }
+        ],
+        "area_coverage": 0.9999999999999993,
+        "area_coverage_3m": 0.9999999999999993
+      },
+      {
+        "reference_id": 8,
+        "kind": "removed",
+        "area_m2": 2018.347762189949,
+        "matches": [
+          {
+            "candidate_id": 8,
+            "reference_area_coverage_3m": 0.9999999999999996
+          }
+        ],
+        "area_coverage": 0.9999999999999996,
+        "area_coverage_3m": 0.9999999999999996
+      },
+      {
+        "reference_id": 9,
+        "kind": "removed",
+        "area_m2": 3174.697483850227,
+        "matches": [
+          {
+            "candidate_id": 9,
+            "reference_area_coverage_3m": 0.9999999999999993
+          }
+        ],
+        "area_coverage": 0.9999999999999993,
+        "area_coverage_3m": 0.9999999999999993
+      },
+      {
+        "reference_id": 11,
+        "kind": "removed",
+        "area_m2": 810.2150589272499,
+        "matches": [
+          {
+            "candidate_id": 11,
+            "reference_area_coverage_3m": 1.0000000000000002
+          }
+        ],
+        "area_coverage": 1.0000000000000002,
+        "area_coverage_3m": 1.0000000000000002
+      },
+      {
+        "reference_id": 12,
+        "kind": "removed",
+        "area_m2": 1946.3666647860591,
+        "matches": [
+          {
+            "candidate_id": 12,
+            "reference_area_coverage_3m": 0.9999999999999998
+          }
+        ],
+        "area_coverage": 0.9999999999999998,
+        "area_coverage_3m": 0.9999999999999998
+      },
+      {
+        "reference_id": 13,
+        "kind": "removed",
+        "area_m2": 16097.157639195706,
+        "matches": [
+          {
+            "candidate_id": 13,
+            "reference_area_coverage_3m": 1.0
+          }
+        ],
+        "area_coverage": 1.0,
+        "area_coverage_3m": 1.0
+      },
+      {
+        "reference_id": 14,
+        "kind": "removed",
+        "area_m2": 801.6150616219679,
+        "matches": [
+          {
+            "candidate_id": 14,
+            "reference_area_coverage_3m": 0.9999999999999997
+          }
+        ],
+        "area_coverage": 0.9999999999999997,
+        "area_coverage_3m": 0.9999999999999997
+      },
+      {
+        "reference_id": 15,
+        "kind": "removed",
+        "area_m2": 1370.580282635331,
+        "matches": [
+          {
+            "candidate_id": 15,
+            "reference_area_coverage_3m": 1.0000000000000007
+          }
+        ],
+        "area_coverage": 1.0000000000000007,
+        "area_coverage_3m": 1.0000000000000007
+      },
+      {
+        "reference_id": 16,
+        "kind": "removed",
+        "area_m2": 5932.6946951972195,
+        "matches": [
+          {
+            "candidate_id": 16,
+            "reference_area_coverage_3m": 0.9999999999999997
+          }
+        ],
+        "area_coverage": 0.9999999999999997,
+        "area_coverage_3m": 0.9999999999999997
+      },
+      {
+        "reference_id": 17,
+        "kind": "removed",
+        "area_m2": 1099.144061527664,
+        "matches": [
+          {
+            "candidate_id": 17,
+            "reference_area_coverage_3m": 0.9999999999999996
+          }
+        ],
+        "area_coverage": 0.9999999999999996,
+        "area_coverage_3m": 0.9999999999999996
+      },
+      {
+        "reference_id": 18,
+        "kind": "removed",
+        "area_m2": 817.8574010477838,
+        "matches": [
+          {
+            "candidate_id": 18,
+            "reference_area_coverage_3m": 1.0000000000000004
+          }
+        ],
+        "area_coverage": 1.0000000000000004,
+        "area_coverage_3m": 1.0000000000000004
+      },
+      {
+        "reference_id": 19,
+        "kind": "removed",
+        "area_m2": 1161.7699818586866,
+        "matches": [
+          {
+            "candidate_id": 19,
+            "reference_area_coverage_3m": 0.9999999999999998
+          }
+        ],
+        "area_coverage": 0.9999999999999998,
+        "area_coverage_3m": 0.9999999999999998
+      },
+      {
+        "reference_id": 20,
+        "kind": "removed",
+        "area_m2": 1142.342133547508,
+        "matches": [
+          {
+            "candidate_id": 20,
+            "reference_area_coverage_3m": 1.0000000000000009
+          }
+        ],
+        "area_coverage": 1.0000000000000009,
+        "area_coverage_3m": 1.0000000000000009
+      },
+      {
+        "reference_id": 21,
+        "kind": "removed",
+        "area_m2": 1194.6138569375023,
+        "matches": [
+          {
+            "candidate_id": 21,
+            "reference_area_coverage_3m": 1.0000000000000002
+          }
+        ],
+        "area_coverage": 1.0000000000000002,
+        "area_coverage_3m": 1.0000000000000002
+      },
+      {
+        "reference_id": 22,
+        "kind": "removed",
+        "area_m2": 2417.7157033806816,
+        "matches": [
+          {
+            "candidate_id": 22,
+            "reference_area_coverage_3m": 1.0000000000000007
+          }
+        ],
+        "area_coverage": 1.0000000000000007,
+        "area_coverage_3m": 1.0000000000000007
+      },
+      {
+        "reference_id": 23,
+        "kind": "removed",
+        "area_m2": 411.6650737685404,
+        "matches": [
+          {
+            "candidate_id": 23,
+            "reference_area_coverage_3m": 1.0000000000000004
+          }
+        ],
+        "area_coverage": 1.0000000000000004,
+        "area_coverage_3m": 1.0000000000000004
+      },
+      {
+        "reference_id": 24,
+        "kind": "removed",
+        "area_m2": 985.2073975963403,
+        "matches": [
+          {
+            "candidate_id": 24,
+            "reference_area_coverage_3m": 0.9999999999999994
+          }
+        ],
+        "area_coverage": 0.9999999999999994,
+        "area_coverage_3m": 0.9999999999999994
+      },
+      {
+        "reference_id": 25,
+        "kind": "removed",
+        "area_m2": 1024.3265218872125,
+        "matches": [
+          {
+            "candidate_id": 25,
+            "reference_area_coverage_3m": 0.9999999999999998
+          }
+        ],
+        "area_coverage": 0.9999999999999998,
+        "area_coverage_3m": 0.9999999999999998
+      },
+      {
+        "reference_id": 26,
+        "kind": "removed",
+        "area_m2": 1234.85138070022,
+        "matches": [
+          {
+            "candidate_id": 26,
+            "reference_area_coverage_3m": 0.9999999999999989
+          }
+        ],
+        "area_coverage": 0.9999999999999989,
+        "area_coverage_3m": 0.9999999999999989
+      },
+      {
+        "reference_id": 27,
+        "kind": "removed",
+        "area_m2": 554.2808843067148,
+        "matches": [
+          {
+            "candidate_id": 27,
+            "reference_area_coverage_3m": 1.0
+          }
+        ],
+        "area_coverage": 1.0,
+        "area_coverage_3m": 1.0
+      },
+      {
+        "reference_id": 28,
+        "kind": "removed",
+        "area_m2": 1141.6218263091705,
+        "matches": [
+          {
+            "candidate_id": 28,
+            "reference_area_coverage_3m": 0.9999999999999994
+          }
+        ],
+        "area_coverage": 0.9999999999999994,
+        "area_coverage_3m": 0.9999999999999994
+      },
+      {
+        "reference_id": 29,
+        "kind": "removed",
+        "area_m2": 1178.924623444463,
+        "matches": [
+          {
+            "candidate_id": 29,
+            "reference_area_coverage_3m": 1.0
+          }
+        ],
+        "area_coverage": 1.0,
+        "area_coverage_3m": 1.0
+      },
+      {
+        "reference_id": 30,
+        "kind": "removed",
+        "area_m2": 944.3605396855546,
+        "matches": [
+          {
+            "candidate_id": 30,
+            "reference_area_coverage_3m": 1.0
+          }
+        ],
+        "area_coverage": 1.0,
+        "area_coverage_3m": 1.0
+      },
+      {
+        "reference_id": 31,
+        "kind": "removed",
+        "area_m2": 2644.230729900676,
+        "matches": [
+          {
+            "candidate_id": 31,
+            "reference_area_coverage_3m": 1.0000000000000004
+          }
+        ],
+        "area_coverage": 1.0000000000000004,
+        "area_coverage_3m": 1.0000000000000004
+      },
+      {
+        "reference_id": 32,
+        "kind": "removed",
+        "area_m2": 2114.122246720342,
+        "matches": [
+          {
+            "candidate_id": 32,
+            "reference_area_coverage_3m": 1.0000000000000004
+          }
+        ],
+        "area_coverage": 1.0000000000000004,
+        "area_coverage_3m": 1.0000000000000004
+      },
+      {
+        "reference_id": 33,
+        "kind": "removed",
+        "area_m2": 1611.3724687474166,
+        "matches": [
+          {
+            "candidate_id": 33,
+            "reference_area_coverage_3m": 1.0000000000000002
+          }
+        ],
+        "area_coverage": 1.0000000000000002,
+        "area_coverage_3m": 1.0000000000000002
+      },
+      {
+        "reference_id": 34,
+        "kind": "removed",
+        "area_m2": 4838.811828010796,
+        "matches": [
+          {
+            "candidate_id": 34,
+            "reference_area_coverage_3m": 0.9999999999999989
+          }
+        ],
+        "area_coverage": 0.9999999999999989,
+        "area_coverage_3m": 0.9999999999999989
+      },
+      {
+        "reference_id": 35,
+        "kind": "removed",
+        "area_m2": 1236.4965298165107,
+        "matches": [
+          {
+            "candidate_id": 35,
+            "reference_area_coverage_3m": 1.0
+          }
+        ],
+        "area_coverage": 1.0,
+        "area_coverage_3m": 1.0
+      },
+      {
+        "reference_id": 36,
+        "kind": "removed",
+        "area_m2": 3073.4248731246507,
+        "matches": [
+          {
+            "candidate_id": 36,
+            "reference_area_coverage_3m": 0.9999999999999987
+          }
+        ],
+        "area_coverage": 0.9999999999999987,
+        "area_coverage_3m": 0.9999999999999987
+      },
+      {
+        "reference_id": 37,
+        "kind": "removed",
+        "area_m2": 1344.3536502322138,
+        "matches": [
+          {
+            "candidate_id": 37,
+            "reference_area_coverage_3m": 1.0000000000000002
+          }
+        ],
+        "area_coverage": 1.0000000000000002,
+        "area_coverage_3m": 1.0000000000000002
+      },
+      {
+        "reference_id": 40,
+        "kind": "removed",
+        "area_m2": 797.9204429309099,
+        "matches": [
+          {
+            "candidate_id": 40,
+            "reference_area_coverage_3m": 0.9999999999999999
+          }
+        ],
+        "area_coverage": 0.9999999999999999,
+        "area_coverage_3m": 0.9999999999999999
+      },
+      {
+        "reference_id": 42,
+        "kind": "removed",
+        "area_m2": 1232.6708339936883,
+        "matches": [
+          {
+            "candidate_id": 42,
+            "reference_area_coverage_3m": 1.0
+          }
+        ],
+        "area_coverage": 1.0,
+        "area_coverage_3m": 1.0
+      },
+      {
+        "reference_id": 43,
+        "kind": "removed",
+        "area_m2": 349.9142726196145,
+        "matches": [
+          {
+            "candidate_id": 43,
+            "reference_area_coverage_3m": 1.0000000000000002
+          }
+        ],
+        "area_coverage": 1.0000000000000002,
+        "area_coverage_3m": 1.0000000000000002
+      },
+      {
+        "reference_id": 44,
+        "kind": "removed",
+        "area_m2": 5123.685717838131,
+        "matches": [
+          {
+            "candidate_id": 44,
+            "reference_area_coverage_3m": 1.0
+          }
+        ],
+        "area_coverage": 1.0,
+        "area_coverage_3m": 1.0
+      },
+      {
+        "reference_id": 45,
+        "kind": "removed",
+        "area_m2": 3622.413567275993,
+        "matches": [
+          {
+            "candidate_id": 45,
+            "reference_area_coverage_3m": 0.9999999999999997
+          }
+        ],
+        "area_coverage": 0.9999999999999997,
+        "area_coverage_3m": 0.9999999999999997
+      },
+      {
+        "reference_id": 46,
+        "kind": "removed",
+        "area_m2": 1340.448387714944,
+        "matches": [
+          {
+            "candidate_id": 46,
+            "reference_area_coverage_3m": 1.0
+          }
+        ],
+        "area_coverage": 1.0,
+        "area_coverage_3m": 1.0
+      },
+      {
+        "reference_id": 47,
+        "kind": "widened",
+        "area_m2": 360.26064639821243,
+        "matches": [
+          {
+            "candidate_id": 47,
+            "reference_area_coverage_3m": 1.0000000000000002
+          },
+          {
+            "candidate_id": 48,
+            "reference_area_coverage_3m": 0.0001507678729019576
+          }
+        ],
+        "area_coverage": 1.0000000000000002,
+        "area_coverage_3m": 1.0000000000000002
+      },
+      {
+        "reference_id": 48,
+        "kind": "widened",
+        "area_m2": 347.0286995418942,
+        "matches": [
+          {
+            "candidate_id": 47,
+            "reference_area_coverage_3m": 0.0
+          },
+          {
+            "candidate_id": 48,
+            "reference_area_coverage_3m": 0.9999999999999997
+          }
+        ],
+        "area_coverage": 0.9999999999999997,
+        "area_coverage_3m": 0.9999999999999997
+      },
+      {
+        "reference_id": 50,
+        "kind": "added",
+        "area_m2": 353.4503170131208,
+        "matches": [
+          {
+            "candidate_id": 50,
+            "reference_area_coverage_3m": 1.0
+          }
+        ],
+        "area_coverage": 1.0,
+        "area_coverage_3m": 1.0
+      },
+      {
+        "reference_id": 51,
+        "kind": "added",
+        "area_m2": 1132.8916196126954,
+        "matches": [
+          {
+            "candidate_id": 51,
+            "reference_area_coverage_3m": 1.0000000000000002
+          }
+        ],
+        "area_coverage": 1.0000000000000002,
+        "area_coverage_3m": 1.0000000000000002
+      },
+      {
+        "reference_id": 54,
+        "kind": "added",
+        "area_m2": 1649.9674554160001,
+        "matches": [
+          {
+            "candidate_id": 54,
+            "reference_area_coverage_3m": 1.0000000000000002
+          }
+        ],
+        "area_coverage": 1.0000000000000002,
+        "area_coverage_3m": 1.0000000000000002
+      },
+      {
+        "reference_id": 55,
+        "kind": "added",
+        "area_m2": 706.1974968572437,
+        "matches": [
+          {
+            "candidate_id": 55,
+            "reference_area_coverage_3m": 0.9999999999999999
+          }
+        ],
+        "area_coverage": 0.9999999999999999,
+        "area_coverage_3m": 0.9999999999999999
+      },
+      {
+        "reference_id": 56,
+        "kind": "added",
+        "area_m2": 1169.7001226793227,
+        "matches": [
+          {
+            "candidate_id": 56,
+            "reference_area_coverage_3m": 0.9999999999999992
+          }
+        ],
+        "area_coverage": 0.9999999999999992,
+        "area_coverage_3m": 0.9999999999999992
+      },
+      {
+        "reference_id": 58,
+        "kind": "added",
+        "area_m2": 1246.9338887626755,
+        "matches": [
+          {
+            "candidate_id": 58,
+            "reference_area_coverage_3m": 0.9999999999999997
+          },
+          {
+            "candidate_id": 59,
+            "reference_area_coverage_3m": 8.253675230786794e-05
+          }
+        ],
+        "area_coverage": 0.9999999999999997,
+        "area_coverage_3m": 0.9999999999999997
+      },
+      {
+        "reference_id": 59,
+        "kind": "added",
+        "area_m2": 769.9038460679174,
+        "matches": [
+          {
+            "candidate_id": 58,
+            "reference_area_coverage_3m": 0.0005495501715352983
+          },
+          {
+            "candidate_id": 59,
+            "reference_area_coverage_3m": 1.0000000000000004
+          }
+        ],
+        "area_coverage": 1.0000000000000004,
+        "area_coverage_3m": 1.0000000000000004
+      },
+      {
+        "reference_id": 60,
+        "kind": "added",
+        "area_m2": 1439.465049606373,
+        "matches": [
+          {
+            "candidate_id": 60,
+            "reference_area_coverage_3m": 0.9999999999999999
+          }
+        ],
+        "area_coverage": 0.9999999999999999,
+        "area_coverage_3m": 0.9999999999999999
+      },
+      {
+        "reference_id": 61,
+        "kind": "added",
+        "area_m2": 352.42417774009596,
+        "matches": [
+          {
+            "candidate_id": 61,
+            "reference_area_coverage_3m": 0.9999999999999999
+          }
+        ],
+        "area_coverage": 0.9999999999999999,
+        "area_coverage_3m": 0.9999999999999999
+      },
+      {
+        "reference_id": 62,
+        "kind": "added",
+        "area_m2": 1177.059295931007,
+        "matches": [
+          {
+            "candidate_id": 62,
+            "reference_area_coverage_3m": 1.0000000000000002
+          }
+        ],
+        "area_coverage": 1.0000000000000002,
+        "area_coverage_3m": 1.0000000000000002
+      },
+      {
+        "reference_id": 64,
+        "kind": "added",
+        "area_m2": 564.3887105506157,
+        "matches": [
+          {
+            "candidate_id": 64,
+            "reference_area_coverage_3m": 0.9999999999999998
+          }
+        ],
+        "area_coverage": 0.9999999999999998,
+        "area_coverage_3m": 0.9999999999999998
+      },
+      {
+        "reference_id": 65,
+        "kind": "added",
+        "area_m2": 1187.093494874806,
+        "matches": [
+          {
+            "candidate_id": 65,
+            "reference_area_coverage_3m": 0.9999999999999998
+          }
+        ],
+        "area_coverage": 0.9999999999999998,
+        "area_coverage_3m": 0.9999999999999998
+      },
+      {
+        "reference_id": 66,
+        "kind": "added",
+        "area_m2": 483.6924952613175,
+        "matches": [
+          {
+            "candidate_id": 66,
+            "reference_area_coverage_3m": 0.9999999999999999
+          }
+        ],
+        "area_coverage": 0.9999999999999999,
+        "area_coverage_3m": 0.9999999999999999
+      },
+      {
+        "reference_id": 68,
+        "kind": "added",
+        "area_m2": 3365.5835823047582,
+        "matches": [
+          {
+            "candidate_id": 68,
+            "reference_area_coverage_3m": 1.0000000000000002
+          }
+        ],
+        "area_coverage": 1.0000000000000002,
+        "area_coverage_3m": 1.0000000000000002
+      },
+      {
+        "reference_id": 69,
+        "kind": "added",
+        "area_m2": 1980.2939173952213,
+        "matches": [
+          {
+            "candidate_id": 69,
+            "reference_area_coverage_3m": 1.0
+          }
+        ],
+        "area_coverage": 1.0,
+        "area_coverage_3m": 1.0
+      },
+      {
+        "reference_id": 72,
+        "kind": "added",
+        "area_m2": 725.1654634749897,
+        "matches": [
+          {
+            "candidate_id": 72,
+            "reference_area_coverage_3m": 1.0000000000000002
+          }
+        ],
+        "area_coverage": 1.0000000000000002,
+        "area_coverage_3m": 1.0000000000000002
+      },
+      {
+        "reference_id": 73,
+        "kind": "added",
+        "area_m2": 2112.5938201768704,
+        "matches": [
+          {
+            "candidate_id": 73,
+            "reference_area_coverage_3m": 1.0000000000000016
+          }
+        ],
+        "area_coverage": 1.0000000000000016,
+        "area_coverage_3m": 1.0000000000000016
+      },
+      {
+        "reference_id": 74,
+        "kind": "added",
+        "area_m2": 3445.5966006530457,
+        "matches": [
+          {
+            "candidate_id": 74,
+            "reference_area_coverage_3m": 0.9999999999999999
+          }
+        ],
+        "area_coverage": 0.9999999999999999,
+        "area_coverage_3m": 0.9999999999999999
+      },
+      {
+        "reference_id": 76,
+        "kind": "added",
+        "area_m2": 3248.5807245778574,
+        "matches": [
+          {
+            "candidate_id": 76,
+            "reference_area_coverage_3m": 1.0000000000000002
+          }
+        ],
+        "area_coverage": 1.0000000000000002,
+        "area_coverage_3m": 1.0000000000000002
+      },
+      {
+        "reference_id": 77,
+        "kind": "added",
+        "area_m2": 856.5080845085239,
+        "matches": [
+          {
+            "candidate_id": 77,
+            "reference_area_coverage_3m": 0.9999999999999999
+          }
+        ],
+        "area_coverage": 0.9999999999999999,
+        "area_coverage_3m": 0.9999999999999999
+      },
+      {
+        "reference_id": 78,
+        "kind": "added",
+        "area_m2": 272.30200270352145,
+        "matches": [
+          {
+            "candidate_id": 78,
+            "reference_area_coverage_3m": 1.0000000000000013
+          }
+        ],
+        "area_coverage": 1.0000000000000013,
+        "area_coverage_3m": 1.0000000000000013
+      },
+      {
+        "reference_id": 79,
+        "kind": "added",
+        "area_m2": 2505.7144165434947,
+        "matches": [
+          {
+            "candidate_id": 79,
+            "reference_area_coverage_3m": 0.9999999999999997
+          }
+        ],
+        "area_coverage": 0.9999999999999997,
+        "area_coverage_3m": 0.9999999999999997
+      },
+      {
+        "reference_id": 82,
+        "kind": "added",
+        "area_m2": 576.6842316400807,
+        "matches": [
+          {
+            "candidate_id": 82,
+            "reference_area_coverage_3m": 1.0
+          }
+        ],
+        "area_coverage": 1.0,
+        "area_coverage_3m": 1.0
+      },
+      {
+        "reference_id": 83,
+        "kind": "added",
+        "area_m2": 2055.674876694579,
+        "matches": [
+          {
+            "candidate_id": 83,
+            "reference_area_coverage_3m": 1.0000000000000004
+          }
+        ],
+        "area_coverage": 1.0000000000000004,
+        "area_coverage_3m": 1.0000000000000004
+      }
+    ],
+    "explicit_reject_after": [
+      {
+        "reference_id": 3,
+        "kind": "removed",
+        "area_m2": 2340.8492733268467,
+        "matches": [
+          {
+            "candidate_id": 3,
+            "reference_area_coverage_3m": 1.0000000000000018
+          }
+        ],
+        "area_coverage": 1.0000000000000018,
+        "area_coverage_3m": 1.0000000000000018
+      },
+      {
+        "reference_id": 4,
+        "kind": "removed",
+        "area_m2": 1608.0287692168667,
+        "matches": [
+          {
+            "candidate_id": 4,
+            "reference_area_coverage_3m": 1.0000000000000004
+          }
+        ],
+        "area_coverage": 1.0000000000000004,
+        "area_coverage_3m": 1.0000000000000004
+      },
+      {
+        "reference_id": 5,
+        "kind": "removed",
+        "area_m2": 786.3935435131323,
+        "matches": [
+          {
+            "candidate_id": 5,
+            "reference_area_coverage_3m": 0.9999999999999986
+          }
+        ],
+        "area_coverage": 0.9999999999999986,
+        "area_coverage_3m": 0.9999999999999986
+      },
+      {
+        "reference_id": 6,
+        "kind": "removed",
+        "area_m2": 8680.026885916368,
+        "matches": [
+          {
+            "candidate_id": 6,
+            "reference_area_coverage_3m": 0.9999999999999998
+          }
+        ],
+        "area_coverage": 0.9999999999999998,
+        "area_coverage_3m": 0.9999999999999998
+      },
+      {
+        "reference_id": 7,
+        "kind": "removed",
+        "area_m2": 557.2770589710103,
+        "matches": [
+          {
+            "candidate_id": 7,
+            "reference_area_coverage_3m": 0.9999999999999993
+          }
+        ],
+        "area_coverage": 0.9999999999999993,
+        "area_coverage_3m": 0.9999999999999993
+      },
+      {
+        "reference_id": 8,
+        "kind": "removed",
+        "area_m2": 2018.347762189949,
+        "matches": [
+          {
+            "candidate_id": 8,
+            "reference_area_coverage_3m": 0.9999999999999996
+          }
+        ],
+        "area_coverage": 0.9999999999999996,
+        "area_coverage_3m": 0.9999999999999996
+      },
+      {
+        "reference_id": 9,
+        "kind": "removed",
+        "area_m2": 3174.697483850227,
+        "matches": [
+          {
+            "candidate_id": 9,
+            "reference_area_coverage_3m": 0.9999999999999993
+          }
+        ],
+        "area_coverage": 0.9999999999999932,
+        "area_coverage_3m": 0.9999999999999993
+      },
+      {
+        "reference_id": 11,
+        "kind": "removed",
+        "area_m2": 810.2150589272499,
+        "matches": [
+          {
+            "candidate_id": 11,
+            "reference_area_coverage_3m": 1.0000000000000002
+          }
+        ],
+        "area_coverage": 1.0000000000000002,
+        "area_coverage_3m": 1.0000000000000002
+      },
+      {
+        "reference_id": 12,
+        "kind": "removed",
+        "area_m2": 1946.3666647860591,
+        "matches": [
+          {
+            "candidate_id": 12,
+            "reference_area_coverage_3m": 0.9999999999999998
+          }
+        ],
+        "area_coverage": 0.9999999999999998,
+        "area_coverage_3m": 0.9999999999999998
+      },
+      {
+        "reference_id": 13,
+        "kind": "removed",
+        "area_m2": 16097.157639195706,
+        "matches": [
+          {
+            "candidate_id": 13,
+            "reference_area_coverage_3m": 1.0
+          }
+        ],
+        "area_coverage": 1.0,
+        "area_coverage_3m": 1.0
+      },
+      {
+        "reference_id": 14,
+        "kind": "removed",
+        "area_m2": 801.6150616219679,
+        "matches": [
+          {
+            "candidate_id": 14,
+            "reference_area_coverage_3m": 0.9999999999999997
+          }
+        ],
+        "area_coverage": 0.9999999999999997,
+        "area_coverage_3m": 0.9999999999999997
+      },
+      {
+        "reference_id": 15,
+        "kind": "removed",
+        "area_m2": 1370.580282635331,
+        "matches": [
+          {
+            "candidate_id": 15,
+            "reference_area_coverage_3m": 1.0000000000000007
+          }
+        ],
+        "area_coverage": 1.0000000000000007,
+        "area_coverage_3m": 1.0000000000000007
+      },
+      {
+        "reference_id": 16,
+        "kind": "removed",
+        "area_m2": 5932.6946951972195,
+        "matches": [
+          {
+            "candidate_id": 17,
+            "reference_area_coverage_3m": 0.9999999999999997
+          }
+        ],
+        "area_coverage": 0.9999999999999997,
+        "area_coverage_3m": 0.9999999999999997
+      },
+      {
+        "reference_id": 17,
+        "kind": "removed",
+        "area_m2": 1099.144061527664,
+        "matches": [
+          {
+            "candidate_id": 18,
+            "reference_area_coverage_3m": 0.9999999999999996
+          }
+        ],
+        "area_coverage": 0.9999999999999996,
+        "area_coverage_3m": 0.9999999999999996
+      },
+      {
+        "reference_id": 18,
+        "kind": "removed",
+        "area_m2": 817.8574010477838,
+        "matches": [
+          {
+            "candidate_id": 19,
+            "reference_area_coverage_3m": 1.0000000000000004
+          }
+        ],
+        "area_coverage": 1.0000000000000004,
+        "area_coverage_3m": 1.0000000000000004
+      },
+      {
+        "reference_id": 19,
+        "kind": "removed",
+        "area_m2": 1161.7699818586866,
+        "matches": [
+          {
+            "candidate_id": 20,
+            "reference_area_coverage_3m": 0.9999999999999998
+          }
+        ],
+        "area_coverage": 0.9999999999999998,
+        "area_coverage_3m": 0.9999999999999998
+      },
+      {
+        "reference_id": 20,
+        "kind": "removed",
+        "area_m2": 1142.342133547508,
+        "matches": [
+          {
+            "candidate_id": 21,
+            "reference_area_coverage_3m": 1.0000000000000009
+          }
+        ],
+        "area_coverage": 1.0000000000000009,
+        "area_coverage_3m": 1.0000000000000009
+      },
+      {
+        "reference_id": 21,
+        "kind": "removed",
+        "area_m2": 1194.6138569375023,
+        "matches": [
+          {
+            "candidate_id": 22,
+            "reference_area_coverage_3m": 1.0000000000000002
+          }
+        ],
+        "area_coverage": 1.0000000000000002,
+        "area_coverage_3m": 1.0000000000000002
+      },
+      {
+        "reference_id": 22,
+        "kind": "removed",
+        "area_m2": 2417.7157033806816,
+        "matches": [
+          {
+            "candidate_id": 23,
+            "reference_area_coverage_3m": 1.0000000000000007
+          }
+        ],
+        "area_coverage": 1.0000000000000007,
+        "area_coverage_3m": 1.0000000000000007
+      },
+      {
+        "reference_id": 23,
+        "kind": "removed",
+        "area_m2": 411.6650737685404,
+        "matches": [
+          {
+            "candidate_id": 25,
+            "reference_area_coverage_3m": 1.0000000000000004
+          }
+        ],
+        "area_coverage": 1.0000000000000004,
+        "area_coverage_3m": 1.0000000000000004
+      },
+      {
+        "reference_id": 24,
+        "kind": "removed",
+        "area_m2": 985.2073975963403,
+        "matches": [
+          {
+            "candidate_id": 26,
+            "reference_area_coverage_3m": 0.9999999999999994
+          }
+        ],
+        "area_coverage": 0.9999999999999994,
+        "area_coverage_3m": 0.9999999999999994
+      },
+      {
+        "reference_id": 25,
+        "kind": "removed",
+        "area_m2": 1024.3265218872125,
+        "matches": [
+          {
+            "candidate_id": 27,
+            "reference_area_coverage_3m": 0.9999999999999998
+          }
+        ],
+        "area_coverage": 0.9999999999999998,
+        "area_coverage_3m": 0.9999999999999998
+      },
+      {
+        "reference_id": 26,
+        "kind": "removed",
+        "area_m2": 1234.85138070022,
+        "matches": [
+          {
+            "candidate_id": 28,
+            "reference_area_coverage_3m": 0.9999999999999989
+          }
+        ],
+        "area_coverage": 0.9999999999999989,
+        "area_coverage_3m": 0.9999999999999989
+      },
+      {
+        "reference_id": 27,
+        "kind": "removed",
+        "area_m2": 554.2808843067148,
+        "matches": [
+          {
+            "candidate_id": 29,
+            "reference_area_coverage_3m": 1.0
+          }
+        ],
+        "area_coverage": 1.0,
+        "area_coverage_3m": 1.0
+      },
+      {
+        "reference_id": 28,
+        "kind": "removed",
+        "area_m2": 1141.6218263091705,
+        "matches": [
+          {
+            "candidate_id": 30,
+            "reference_area_coverage_3m": 0.9999999999999994
+          }
+        ],
+        "area_coverage": 0.9999999999999994,
+        "area_coverage_3m": 0.9999999999999994
+      },
+      {
+        "reference_id": 29,
+        "kind": "removed",
+        "area_m2": 1178.924623444463,
+        "matches": [
+          {
+            "candidate_id": 31,
+            "reference_area_coverage_3m": 1.0
+          }
+        ],
+        "area_coverage": 1.0,
+        "area_coverage_3m": 1.0
+      },
+      {
+        "reference_id": 30,
+        "kind": "removed",
+        "area_m2": 944.3605396855546,
+        "matches": [
+          {
+            "candidate_id": 33,
+            "reference_area_coverage_3m": 1.0
+          }
+        ],
+        "area_coverage": 0.9970509448188939,
+        "area_coverage_3m": 1.0
+      },
+      {
+        "reference_id": 31,
+        "kind": "removed",
+        "area_m2": 2644.230729900676,
+        "matches": [
+          {
+            "candidate_id": 32,
+            "reference_area_coverage_3m": 1.0000000000000004
+          }
+        ],
+        "area_coverage": 0.9929071187229619,
+        "area_coverage_3m": 1.0000000000000004
+      },
+      {
+        "reference_id": 32,
+        "kind": "removed",
+        "area_m2": 2114.122246720342,
+        "matches": [
+          {
+            "candidate_id": 35,
+            "reference_area_coverage_3m": 1.0000000000000004
+          }
+        ],
+        "area_coverage": 1.0000000000000004,
+        "area_coverage_3m": 1.0000000000000004
+      },
+      {
+        "reference_id": 33,
+        "kind": "removed",
+        "area_m2": 1611.3724687474166,
+        "matches": [
+          {
+            "candidate_id": 36,
+            "reference_area_coverage_3m": 1.0000000000000002
+          }
+        ],
+        "area_coverage": 1.0000000000000002,
+        "area_coverage_3m": 1.0000000000000002
+      },
+      {
+        "reference_id": 34,
+        "kind": "removed",
+        "area_m2": 4838.811828010796,
+        "matches": [
+          {
+            "candidate_id": 37,
+            "reference_area_coverage_3m": 0.9999999999999989
+          }
+        ],
+        "area_coverage": 0.9999999999999989,
+        "area_coverage_3m": 0.9999999999999989
+      },
+      {
+        "reference_id": 35,
+        "kind": "removed",
+        "area_m2": 1236.4965298165107,
+        "matches": [
+          {
+            "candidate_id": 38,
+            "reference_area_coverage_3m": 1.0
+          }
+        ],
+        "area_coverage": 1.0,
+        "area_coverage_3m": 1.0
+      },
+      {
+        "reference_id": 36,
+        "kind": "removed",
+        "area_m2": 3073.4248731246507,
+        "matches": [
+          {
+            "candidate_id": 39,
+            "reference_area_coverage_3m": 0.9999999999999987
+          }
+        ],
+        "area_coverage": 0.9999999999999987,
+        "area_coverage_3m": 0.9999999999999987
+      },
+      {
+        "reference_id": 37,
+        "kind": "removed",
+        "area_m2": 1344.3536502322138,
+        "matches": [
+          {
+            "candidate_id": 40,
+            "reference_area_coverage_3m": 1.0000000000000002
+          }
+        ],
+        "area_coverage": 1.0000000000000002,
+        "area_coverage_3m": 1.0000000000000002
+      },
+      {
+        "reference_id": 40,
+        "kind": "removed",
+        "area_m2": 797.9204429309099,
+        "matches": [
+          {
+            "candidate_id": 42,
+            "reference_area_coverage_3m": 0.9999999999999999
+          }
+        ],
+        "area_coverage": 0.9999999999999999,
+        "area_coverage_3m": 0.9999999999999999
+      },
+      {
+        "reference_id": 42,
+        "kind": "removed",
+        "area_m2": 1232.6708339936883,
+        "matches": [
+          {
+            "candidate_id": 44,
+            "reference_area_coverage_3m": 1.0
+          }
+        ],
+        "area_coverage": 1.0,
+        "area_coverage_3m": 1.0
+      },
+      {
+        "reference_id": 43,
+        "kind": "removed",
+        "area_m2": 349.9142726196145,
+        "matches": [
+          {
+            "candidate_id": 45,
+            "reference_area_coverage_3m": 1.0000000000000002
+          }
+        ],
+        "area_coverage": 1.0000000000000002,
+        "area_coverage_3m": 1.0000000000000002
+      },
+      {
+        "reference_id": 44,
+        "kind": "removed",
+        "area_m2": 5123.685717838131,
+        "matches": [
+          {
+            "candidate_id": 46,
+            "reference_area_coverage_3m": 1.0
+          }
+        ],
+        "area_coverage": 1.0,
+        "area_coverage_3m": 1.0
+      },
+      {
+        "reference_id": 45,
+        "kind": "removed",
+        "area_m2": 3622.413567275993,
+        "matches": [
+          {
+            "candidate_id": 47,
+            "reference_area_coverage_3m": 0.9999999999999997
+          }
+        ],
+        "area_coverage": 0.9999999999999997,
+        "area_coverage_3m": 0.9999999999999997
+      },
+      {
+        "reference_id": 46,
+        "kind": "removed",
+        "area_m2": 1340.448387714944,
+        "matches": [
+          {
+            "candidate_id": 48,
+            "reference_area_coverage_3m": 1.0
+          }
+        ],
+        "area_coverage": 1.0,
+        "area_coverage_3m": 1.0
+      },
+      {
+        "reference_id": 47,
+        "kind": "widened",
+        "area_m2": 360.26064639821243,
+        "matches": [
+          {
+            "candidate_id": 49,
+            "reference_area_coverage_3m": 1.0000000000000002
+          },
+          {
+            "candidate_id": 50,
+            "reference_area_coverage_3m": 0.0001507678729019576
+          }
+        ],
+        "area_coverage": 1.0000000000000002,
+        "area_coverage_3m": 1.0000000000000002
+      },
+      {
+        "reference_id": 48,
+        "kind": "widened",
+        "area_m2": 347.0286995418942,
+        "matches": [
+          {
+            "candidate_id": 49,
+            "reference_area_coverage_3m": 0.0
+          },
+          {
+            "candidate_id": 50,
+            "reference_area_coverage_3m": 0.9999999999999997
+          }
+        ],
+        "area_coverage": 0.9999999999999997,
+        "area_coverage_3m": 0.9999999999999997
+      },
+      {
+        "reference_id": 50,
+        "kind": "added",
+        "area_m2": 353.4503170131208,
+        "matches": [
+          {
+            "candidate_id": 52,
+            "reference_area_coverage_3m": 1.0
+          }
+        ],
+        "area_coverage": 1.0,
+        "area_coverage_3m": 1.0
+      },
+      {
+        "reference_id": 51,
+        "kind": "added",
+        "area_m2": 1132.8916196126954,
+        "matches": [
+          {
+            "candidate_id": 53,
+            "reference_area_coverage_3m": 1.0000000000000002
+          }
+        ],
+        "area_coverage": 1.0000000000000002,
+        "area_coverage_3m": 1.0000000000000002
+      },
+      {
+        "reference_id": 54,
+        "kind": "added",
+        "area_m2": 1649.9674554160001,
+        "matches": [
+          {
+            "candidate_id": 56,
+            "reference_area_coverage_3m": 1.0000000000000002
+          }
+        ],
+        "area_coverage": 1.0000000000000002,
+        "area_coverage_3m": 1.0000000000000002
+      },
+      {
+        "reference_id": 55,
+        "kind": "added",
+        "area_m2": 706.1974968572437,
+        "matches": [
+          {
+            "candidate_id": 57,
+            "reference_area_coverage_3m": 0.9999999999999999
+          }
+        ],
+        "area_coverage": 0.9999999999999999,
+        "area_coverage_3m": 0.9999999999999999
+      },
+      {
+        "reference_id": 56,
+        "kind": "added",
+        "area_m2": 1169.7001226793227,
+        "matches": [
+          {
+            "candidate_id": 58,
+            "reference_area_coverage_3m": 0.9999999999999992
+          }
+        ],
+        "area_coverage": 0.9999999999999992,
+        "area_coverage_3m": 0.9999999999999992
+      },
+      {
+        "reference_id": 58,
+        "kind": "added",
+        "area_m2": 1246.9338887626755,
+        "matches": [
+          {
+            "candidate_id": 60,
+            "reference_area_coverage_3m": 0.9999999999999997
+          },
+          {
+            "candidate_id": 61,
+            "reference_area_coverage_3m": 8.253675230786794e-05
+          }
+        ],
+        "area_coverage": 0.9999999999999997,
+        "area_coverage_3m": 0.9999999999999997
+      },
+      {
+        "reference_id": 59,
+        "kind": "added",
+        "area_m2": 769.9038460679174,
+        "matches": [
+          {
+            "candidate_id": 60,
+            "reference_area_coverage_3m": 0.0005495501715352983
+          },
+          {
+            "candidate_id": 61,
+            "reference_area_coverage_3m": 1.0000000000000004
+          }
+        ],
+        "area_coverage": 1.0000000000000004,
+        "area_coverage_3m": 1.0000000000000004
+      },
+      {
+        "reference_id": 60,
+        "kind": "added",
+        "area_m2": 1439.465049606373,
+        "matches": [
+          {
+            "candidate_id": 62,
+            "reference_area_coverage_3m": 0.9999999999999999
+          }
+        ],
+        "area_coverage": 0.9999999999999999,
+        "area_coverage_3m": 0.9999999999999999
+      },
+      {
+        "reference_id": 61,
+        "kind": "added",
+        "area_m2": 352.42417774009596,
+        "matches": [
+          {
+            "candidate_id": 63,
+            "reference_area_coverage_3m": 0.9999999999999999
+          }
+        ],
+        "area_coverage": 0.9999999999999999,
+        "area_coverage_3m": 0.9999999999999999
+      },
+      {
+        "reference_id": 62,
+        "kind": "added",
+        "area_m2": 1177.059295931007,
+        "matches": [
+          {
+            "candidate_id": 64,
+            "reference_area_coverage_3m": 1.0000000000000002
+          }
+        ],
+        "area_coverage": 1.0000000000000002,
+        "area_coverage_3m": 1.0000000000000002
+      },
+      {
+        "reference_id": 64,
+        "kind": "added",
+        "area_m2": 564.3887105506157,
+        "matches": [
+          {
+            "candidate_id": 66,
+            "reference_area_coverage_3m": 0.9999999999999998
+          }
+        ],
+        "area_coverage": 0.9999999999999998,
+        "area_coverage_3m": 0.9999999999999998
+      },
+      {
+        "reference_id": 65,
+        "kind": "added",
+        "area_m2": 1187.093494874806,
+        "matches": [
+          {
+            "candidate_id": 67,
+            "reference_area_coverage_3m": 0.9999999999999998
+          }
+        ],
+        "area_coverage": 0.9999999999999998,
+        "area_coverage_3m": 0.9999999999999998
+      },
+      {
+        "reference_id": 66,
+        "kind": "added",
+        "area_m2": 483.6924952613175,
+        "matches": [
+          {
+            "candidate_id": 68,
+            "reference_area_coverage_3m": 0.9999999999999999
+          }
+        ],
+        "area_coverage": 0.9999999999999999,
+        "area_coverage_3m": 0.9999999999999999
+      },
+      {
+        "reference_id": 68,
+        "kind": "added",
+        "area_m2": 3365.5835823047582,
+        "matches": [
+          {
+            "candidate_id": 71,
+            "reference_area_coverage_3m": 1.0000000000000002
+          }
+        ],
+        "area_coverage": 1.0000000000000002,
+        "area_coverage_3m": 1.0000000000000002
+      },
+      {
+        "reference_id": 69,
+        "kind": "added",
+        "area_m2": 1980.2939173952213,
+        "matches": [
+          {
+            "candidate_id": 73,
+            "reference_area_coverage_3m": 1.0
+          }
+        ],
+        "area_coverage": 1.0,
+        "area_coverage_3m": 1.0
+      },
+      {
+        "reference_id": 72,
+        "kind": "added",
+        "area_m2": 725.1654634749897,
+        "matches": [
+          {
+            "candidate_id": 76,
+            "reference_area_coverage_3m": 1.0000000000000002
+          }
+        ],
+        "area_coverage": 1.0000000000000002,
+        "area_coverage_3m": 1.0000000000000002
+      },
+      {
+        "reference_id": 73,
+        "kind": "added",
+        "area_m2": 2112.5938201768704,
+        "matches": [
+          {
+            "candidate_id": 77,
+            "reference_area_coverage_3m": 1.0000000000000016
+          }
+        ],
+        "area_coverage": 1.0000000000000016,
+        "area_coverage_3m": 1.0000000000000016
+      },
+      {
+        "reference_id": 74,
+        "kind": "added",
+        "area_m2": 3445.5966006530457,
+        "matches": [
+          {
+            "candidate_id": 78,
+            "reference_area_coverage_3m": 0.9999999999999999
+          }
+        ],
+        "area_coverage": 0.9999999999999999,
+        "area_coverage_3m": 0.9999999999999999
+      },
+      {
+        "reference_id": 76,
+        "kind": "added",
+        "area_m2": 3248.5807245778574,
+        "matches": [
+          {
+            "candidate_id": 80,
+            "reference_area_coverage_3m": 1.0000000000000002
+          }
+        ],
+        "area_coverage": 1.0000000000000002,
+        "area_coverage_3m": 1.0000000000000002
+      },
+      {
+        "reference_id": 77,
+        "kind": "added",
+        "area_m2": 856.5080845085239,
+        "matches": [
+          {
+            "candidate_id": 81,
+            "reference_area_coverage_3m": 0.9999999999999999
+          }
+        ],
+        "area_coverage": 0.9999999999999999,
+        "area_coverage_3m": 0.9999999999999999
+      },
+      {
+        "reference_id": 78,
+        "kind": "added",
+        "area_m2": 272.30200270352145,
+        "matches": [
+          {
+            "candidate_id": 82,
+            "reference_area_coverage_3m": 1.0000000000000013
+          }
+        ],
+        "area_coverage": 1.0000000000000013,
+        "area_coverage_3m": 1.0000000000000013
+      },
+      {
+        "reference_id": 79,
+        "kind": "added",
+        "area_m2": 2505.7144165434947,
+        "matches": [
+          {
+            "candidate_id": 83,
+            "reference_area_coverage_3m": 0.9999999999999997
+          }
+        ],
+        "area_coverage": 0.9999999999999997,
+        "area_coverage_3m": 0.9999999999999997
+      },
+      {
+        "reference_id": 82,
+        "kind": "added",
+        "area_m2": 576.6842316400807,
+        "matches": [
+          {
+            "candidate_id": 86,
+            "reference_area_coverage_3m": 1.0
+          }
+        ],
+        "area_coverage": 1.0,
+        "area_coverage_3m": 1.0
+      },
+      {
+        "reference_id": 83,
+        "kind": "added",
+        "area_m2": 2055.674876694579,
+        "matches": [
+          {
+            "candidate_id": 87,
+            "reference_area_coverage_3m": 1.0000000000000004
+          }
+        ],
+        "area_coverage": 1.0000000000000004,
+        "area_coverage_3m": 1.0000000000000004
+      }
+    ],
+    "reference_unchanged": true,
+    "before_evidence": "_work\\review_reduction_20261102\\safety_verified\\othertest\\20171101_to_20250209\\benchmark.json",
+    "after_evidence": "_work\\review_reduction_20261102\\round2\\v12_othertest\\benchmark.json",
+    "input_json_sha256": "ae3f432f76c9107756c9af71a223870f7ddf563326bfde604f142d26c9c55b41",
+    "temporal_inputs_identical": true,
+    "executed_after_module_hashes": {
+      "code/engine/fast_multitemporal.py": "2486e330501a4bc994546e6f832499293a3b1429fcc9e4626b0624b3a6490fd0",
+      "code/engine/fast_patch_verification.py": "65b449bb02b6978618cd4138afe1f2e850160c13c36b004ea0ccce432b1ada00",
+      "code/engine/fast_candidate_publication.py": "1c804a99b6dbb005b565e2c17c53e62ef720d1e7b74e5a683f3853adaf632a3c",
+      "code/engine/fast_auto_v2.py": "f6f2164facfca844afd7e85787634dabe8243e89279c75d3b72404a6793289cc"
+    }
+  },
+  "completed_plugtest_pairs": 2,
+  "planned_plugtest_pairs": 6,
+  "source_trace": "_work\\review_reduction_20261102\\round2\\refreshed_width_diagnosis.json",
+  "experiments": {
+    "ridges_20221020_20230222": {
+      "tiles": 313,
+      "raw_proposals": 1634,
+      "connected_proposals": 1200,
+      "resolution": 0.46947867685912587,
+      "truth_used": false,
+      "seconds": 598.3101689815521,
+      "component_count_correction": "Count polygon parts; two GeometryCollections are not two review objects."
+    },
+    "pavement_20221020_20230222": {
+      "tiles": 313,
+      "raw_proposals": 793,
+      "components": 756,
+      "truth_used": false,
+      "seconds": 401.33749628067017,
+      "resolution": 0.46947867685912587
+    },
+    "local_roads_othertest": {
+      "truth_used": false,
+      "candidates": 168,
+      "windows": 342,
+      "seconds": 116.93207383155823
+    },
+    "clip_othertest": {
+      "classes": [
+        "paved asphalt road",
+        "paved concrete road",
+        "unpaved dirt road",
+        "building rooftop",
+        "vegetation and trees",
+        "bare soil",
+        "water",
+        "building construction site",
+        "parking lot"
+      ],
+      "templates": [
+        "a satellite image of a {}.",
+        "an aerial image of a {}.",
+        "a remote sensing image of a {}."
+      ],
+      "checkpoint_commit": "bf1d8a3ccf2ddbf7c875705e46373bfe542bce38",
+      "truth_used": false,
+      "device": "cuda",
+      "candidates": 168,
+      "seconds": 17.220622301101685,
+      "limitation": "Whole-crop semantic scores cannot establish pixel-local road existence or justify a veto by themselves."
+    },
+    "sift_debug_othertest": {
+      "raw_published": 169,
+      "suppressed": 0,
+      "truth_used": false,
+      "seconds": 28.638214349746704
+    }
+  }
+}

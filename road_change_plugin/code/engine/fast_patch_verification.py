@@ -170,21 +170,48 @@ class PatchVerifier:
         Existing descriptors and calibration are unchanged. Failure of a change
         test is an uncertainty reason, never evidence for the stable hypothesis.
         """
-        c=self.calibration
-        if not p['valid']:return ['raw_image_unavailable_or_invalid'],'uncertain'
-        if c.get('count',0)<c.get('minimum',12):
-            return ['insufficient_stable_image_controls'],'uncertain'
+        c=self.calibration if isinstance(self.calibration,dict) else {}
+        p=dict(p) if isinstance(p,dict) else {}
+
+        def finite(value,shape=()):
+            try:
+                array=np.asarray(value)
+                return array.shape==shape and np.issubdtype(array.dtype,np.number) and bool(np.isfinite(array).all())
+            except (TypeError,ValueError):
+                return False
+
+        uncertainty=[]
+        if not isinstance(p.get('valid'),(bool,np.bool_)) or not p['valid']:
+            uncertainty.append('raw_image_unavailable_or_invalid')
+        if (not finite(c.get('count')) or not finite(c.get('minimum',12)) or
+                c.get('count',0)<c.get('minimum',12)):
+            uncertainty.append('insufficient_stable_image_controls')
         required=('score_delta','anomaly','ncc','ssim','hog_distance','left','right')
-        if any(c.get(k+'_count',0)<12 or not np.isfinite(p[k]).all() for k in required):
-            return ['uninformative_raw_image_or_boundaries'],'uncertain'
+        descriptors=all(finite(p.get(k),(3,) if k in ('left','right') else ()) for k in required)
+        calibration=all(finite(c.get(k+'_'+stat)) for k in required for stat in ('median','mad','low','high','count'))
+        calibration=calibration and all(c[k+'_count']>=12 for k in required)
+        periods=p.get('periods')
+        road_support=(isinstance(periods,(list,tuple)) and len(periods)==2 and
+            all(isinstance(period,dict) and finite(period.get('road_score')) and finite(c.get(f'{side}_road_low'))
+                for side,period in enumerate(periods)))
+        if not (descriptors and calibration and road_support and finite(p.get('resolution')) and p['resolution']>0):
+            uncertainty.append('uninformative_raw_image_or_boundaries')
         registration=p.get('registration',{})
-        proposed=np.asarray(registration.get('proposed_shift_px',[np.nan,np.nan]))
         # align_pair does not mark an identity transform accepted if NCC cannot
         # improve. A subpixel, high-response identity is still a valid alignment.
-        reliable=(registration.get('response',0.)>.1 and
-            (registration.get('accepted',False) or
-             (np.isfinite(proposed).all() and np.linalg.norm(proposed)<=.5)))
-        if not reliable:return ['registration_uncertain'],'uncertain'
+        try:
+            proposed=np.asarray(registration.get('proposed_shift_px',[np.nan,np.nan]),dtype=float)
+            response=float(registration.get('response',0.))
+            reliable=(np.isfinite(response) and response>.1 and proposed.shape==(2,) and np.isfinite(proposed).all() and
+                (registration.get('accepted',False) or
+                 np.linalg.norm(proposed)<=.5))
+        except (TypeError,ValueError,AttributeError):
+            reliable=False
+        if not reliable:uncertainty.append('registration_uncertain')
+        # Report independent failures together. Missing controls must not hide
+        # an alignment failure or turn an unsupported test into stable evidence.
+        if uncertainty:return uncertainty,'uncertain'
+        p['left']=np.asarray(p['left']);p['right']=np.asarray(p['right'])
         supported=all(period['road_score']>max(0.,c[f'{side}_road_low'])
                       for side,period in enumerate(p['periods']))
         high_similarity=(p['ncc']>=max(0.,c['ncc_median']) and

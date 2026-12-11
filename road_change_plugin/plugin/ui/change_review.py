@@ -4,14 +4,15 @@ import re
 from pathlib import Path
 
 from PySide6.QtCore import Qt, Signal, QUrl, QTimer, QSize
-from PySide6.QtGui import QColor, QDesktopServices, QIcon, QImage, QPainter, QPainterPath, QPen, QPixmap, QShortcut, QKeySequence
+from PySide6.QtGui import QPalette, QColor, QDesktopServices, QIcon, QImage, QPainter, QPainterPath, QPen, QPixmap, QShortcut, QKeySequence
 from PySide6.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QComboBox, QCheckBox, QListWidget, QListWidgetItem, QSplitter, QWidget,
     QGraphicsView, QGraphicsScene, QGraphicsPathItem, QMessageBox, QMenu,
-    QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView)
+    QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView, QGridLayout, QSizePolicy, QSizeGrip)
+from .review_chrome import ReviewTitleBar, ReviewActionBar, ReviewFeedback, ReviewComboBox
 
 STATUS_TEXT = {"pending": "待复核", "keep": "已保留", "reject": "已剔除"}
-STATUS_COLOR = {'pending': '#8b6214', 'keep': '#137c51', 'reject': '#687280'}
+STATUS_COLOR = {'pending': '#8590a3', 'keep': '#1975ff', 'reject': '#687280'}
 PAIR_GRID_ROLE = int(Qt.ItemDataRole.UserRole) + 1
 CHANGE_TEXT = {"added": "道路新增", "removed": "道路消失", "widened": "道路变宽",
                "narrowed": "道路变窄", "width_changed": "道路宽度变化"}
@@ -64,7 +65,7 @@ class ImageView(QGraphicsView):
     def __init__(self):
         super().__init__()
         self.setScene(QGraphicsScene(self))
-        self.setBackgroundBrush(QColor("#313740"))
+        self.setBackgroundBrush(QColor("#e9edf5"))
         self.setDragMode(QGraphicsView.DragMode.ScrollHandDrag)
         self.setTransformationAnchor(QGraphicsView.ViewportAnchor.AnchorUnderMouse)
         self.setMinimumSize(180, 200)
@@ -101,6 +102,57 @@ class ImageView(QGraphicsView):
         event.accept()
 
 
+def apply_review_style(dialog):
+    """Local review surfaces; never change the GIS host's palette or stylesheet."""
+    dark = dialog.palette().color(QPalette.ColorRole.Base).lightness() < 128
+    bg, surface, text, muted, border, tint, blue, on_blue = (
+        ('#202124', '#292a2d', '#f3f4f6', '#b5bdca', '#42454b', '#273c50', '#75baff', '#102a43')
+        if dark else ('#f5f7ff', '#fafbff', '#171c26', '#596579', '#dce3f1', '#eaf0ff', '#1975ff', '#ffffff'))
+    dialog.setStyleSheet(f"""
+        QDialog, QLabel, QPushButton, QComboBox, QCheckBox, QListWidget, QTableWidget, QHeaderView, QMenu {{
+            font-family: "Microsoft YaHei UI", "Segoe UI"; }}
+        QDialog {{ background: {bg}; color: {text}; }}
+        QWidget#reviewHeader, QWidget#reviewFooter {{ border: none; }}
+        QWidget#reviewHeader {{ border-bottom: 1px solid {border}; }}
+        QWidget#reviewFooter {{ border-top: 1px solid {border}; }}
+        QLabel, QCheckBox {{ color: {text}; font-size: 14px; background: transparent; }}
+        QLabel#heading {{ font-size: 18px; font-weight: 600; }}
+        QLabel#sectionTitle {{ font-size: 14px; font-weight: 600; }}
+        QLabel#muted {{ color: {muted}; font-size: 13px; }}
+        QPushButton {{ background: {surface}; color: {text}; font-size: 14px;
+            min-height: 34px; padding: 0 12px; border: 1px solid {border}; border-radius: 6px; }}
+        QPushButton:hover {{ background: {tint}; border-color: {blue}; }}
+        QPushButton:focus {{ border-color: {blue}; }}
+        QPushButton#apply {{ background: {blue}; color: {on_blue}; border-color: {blue}; }}
+        QPushButton#keep {{ background: {tint}; color: {blue}; border-color: {blue}; }}
+        QPushButton:disabled, QPushButton#apply:disabled, QPushButton#keep:disabled {{
+            background: {tint}; color: {muted}; border-color: {border}; }}
+        QComboBox {{ color: {text}; background: {surface}; font-size: 14px;
+            min-height: 32px; padding: 0 10px; border: 1px solid {border}; border-radius: 6px; }}
+        QComboBox:focus {{ border-color: {blue}; }}
+        QComboBox::drop-down {{ border: none; width: 24px; }}
+        QComboBox::down-arrow {{ image: none; }}
+        QComboBox QAbstractItemView {{ background: {surface}; color: {text};
+            selection-background-color: {tint}; selection-color: {text}; padding: 4px; }}
+        QCheckBox {{ spacing: 8px; }}
+        QCheckBox::indicator {{ width: 16px; height: 16px; }}
+        QListWidget, QTableWidget {{ background: {surface}; color: {text}; font-size: 13px;
+            border: 1px solid {border}; border-radius: 6px; outline: none; }}
+        QListWidget::item {{ padding: 4px 8px; border: none; }}
+        QListWidget::item:selected, QTableWidget::item:selected {{ background: {tint}; color: {text}; }}
+        QTableWidget::item {{ padding: 4px 10px; border-bottom: 1px solid {border}; }}
+        QHeaderView::section {{ background: {bg}; color: {muted}; font-size: 13px;
+            padding: 6px 10px; border: none; border-bottom: 1px solid {border}; }}
+        QGraphicsView {{ border: 1px solid {border}; }}
+        QSplitter::handle {{ background: transparent; }}
+        QMenu {{ background: {surface}; color: {text}; font-size: 13px;
+            border: 1px solid {border}; padding: 5px; }}
+        QMenu::item {{ padding: 7px 16px; border-radius: 4px; }}
+        QMenu::item:selected {{ background: {tint}; }}
+        QMenu::item:disabled {{ color: {muted}; }}
+    """)
+
+
 class ChangeReviewDialog(QDialog):
     def __init__(self, service, store, parent=None):
         super().__init__(parent)
@@ -125,87 +177,86 @@ class ChangeReviewDialog(QDialog):
         self.preview_timer.setSingleShot(True)
         self.preview_timer.timeout.connect(self._preview)
         self.setWindowTitle("人工复核变化")
-        self.resize(1280, 820)
+        self.resize(1100, 720)
         self.setMinimumSize(800, 580)
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(20, 16, 20, 14)
+        apply_review_style(self)
+        root = QVBoxLayout(self)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
+        self.window_header = ReviewTitleBar(self, '人工复核变化')
+        root.addWidget(self.window_header)
+        body = QWidget()
+        layout = QVBoxLayout(body)
+        layout.setContentsMargins(24, 16, 24, 12)
         layout.setSpacing(12)
-        self.setStyleSheet('''
-            QDialog { background: #fafbfc; color: #202b36; font-size: 14px; }
-            QLabel, QPushButton, QComboBox, QListWidget { font-size: 14px; }
-            QLabel { color: #202b36; }
-            QPushButton { padding: 7px 14px; border: 1px solid #ccd4dc;
-                border-radius: 6px; background: white; color: #253442; }
-            QPushButton:hover { background: #edf3f8; }
-            QPushButton:disabled { color: #9aa5af; background: #f1f3f5; }
-            QPushButton#apply { background: #183d55; color: white; border: none; }
-            QPushButton#apply:disabled { background: #dce3e8; color: #82909a; }
-            QPushButton#keep { color: #137c51; border: 1px solid #329369; font-size: 16px; }
-            QPushButton#reject { color: #754744; font-size: 16px; }
-            QListWidget { background: white; border: 1px solid #e0e5eb; border-radius: 6px; }
-            QListWidget::item { padding: 8px; border-bottom: 1px solid #eef1f4; }
-            QListWidget::item:selected { background: #e5eff7; color: #183d55; }
-            QComboBox { padding: 5px 8px; min-height: 22px; }
-            QLabel#muted { color: #667581; font-size: 12px; }
-            QLabel#heading { font-size: 22px; font-weight: 600; }
-        ''')
-        heading = QHBoxLayout()
-        title = QLabel('人工复核变化')
-        title.setObjectName('heading')
-        heading.addWidget(title)
-        heading.addStretch()
+        root.addWidget(body, 1)
         self.summary_button = self.button('复核汇总', self._summary)
-        heading.addWidget(self.summary_button)
+        self.summary_button.setFixedWidth(104)
         self.save_button = self.button('应用复核结果', self._save)
         self.save_button.setObjectName('apply')
         self.save_button.setToolTip('更新所有已修改组的正式变化、长时序和可用的精度评价（Ctrl+S）')
-        heading.addWidget(self.save_button)
-        layout.addLayout(heading)
-        self.pairs = QComboBox()
-        self.pairs.setMinimumContentsLength(24)
+        self.save_button.setMinimumWidth(160)
+        self.save_button.setFixedHeight(38)
+        self.pairs = ReviewComboBox()
+        self.pairs.setMinimumContentsLength(12)
+        self.pairs.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.pairs.setMaximumWidth(420)
         self.pairs.currentIndexChanged.connect(self._choose_pair)
         top = QHBoxLayout()
         top.addWidget(QLabel("区域与期次"))
         top.addWidget(self.pairs, 1)
+        top.addStretch(1)
+        top.addWidget(self.summary_button)
         self.counts = QLabel()
-        top.addWidget(self.counts)
+        self.counts.setObjectName('muted')
+        self.counts.setWordWrap(True)
         layout.addLayout(top)
         splitter = QSplitter(Qt.Orientation.Horizontal)
         sidebar = QWidget()
         side = QVBoxLayout(sidebar)
         side.setContentsMargins(0, 0, 0, 0)
+        side.setSpacing(8)
         self.list_title = QLabel('变化候选')
-        side.addWidget(self.list_title)
+        self.list_title.setObjectName('sectionTitle')
         filter_row = QHBoxLayout()
-        filter_row.addWidget(QLabel('复核状态'))
-        self.filter = QComboBox()
+        filter_row.addWidget(self.list_title, 1)
+        self.filter = ReviewComboBox()
         for text, value in (("全部", "all"), ("待复核", "pending"), ("已保留", "keep"), ("已剔除", "reject")):
             self.filter.addItem(text, value)
         self.filter.currentIndexChanged.connect(self._filter)
-        filter_row.addWidget(self.filter, 1)
+        self.filter.setFixedWidth(96)
+        self.filter.setAccessibleName('复核状态')
+        filter_row.addWidget(self.filter)
         side.addLayout(filter_row)
         self.items = QListWidget()
         self.items.currentRowChanged.connect(self._selection)
         self.items.itemClicked.connect(self._edit_completed)
         side.addWidget(self.items, 2)
+        side.addWidget(self.counts)
+        sidebar.setMinimumWidth(212)
+        sidebar.setMaximumWidth(280)
         self.details = QLabel()
         self.details.setTextFormat(Qt.TextFormat.PlainText)
         self.details.setWordWrap(True)
+        self.details.setObjectName('sectionTitle')
         splitter.addWidget(sidebar)
         compare = QWidget()
         compare_layout = QVBoxLayout(compare)
         compare_layout.setContentsMargins(0, 0, 0, 0)
+        compare_layout.setSpacing(8)
         toolbar = QHBoxLayout()
         toolbar.addWidget(self.details, 1)
-        self.overlay_check = QCheckBox("显示轮廓")
+        self.overlay_check = QCheckBox("轮廓")
+        self.overlay_check.setAccessibleName("显示轮廓")
         self.overlay_check.setToolTip('空格键显示或隐藏黄色候选轮廓')
         self.overlay_check.setChecked(True)
         self.overlay_check.toggled.connect(self._overlay)
         toolbar.addWidget(self.overlay_check)
-        self.context = QComboBox()
+        self.context = ReviewComboBox()
         for text, value in (("近景", 1.5), ("中景", 3), ("远景", 6)):
             self.context.addItem(text, value)
         self.context.currentIndexChanged.connect(self._preview)
+        self.context.setFixedWidth(82)
         toolbar.addWidget(self.context)
         toolbar.addWidget(self.button("居中", self._fit))
         compare_layout.addLayout(toolbar)
@@ -214,12 +265,16 @@ class ChangeReviewDialog(QDialog):
         self.titles = [QLabel("前期"), QLabel("后期")]
         for title, view in zip(self.titles, self.views):
             panel = QVBoxLayout()
+            title.setObjectName('muted')
             panel.addWidget(title)
             panel.addWidget(view, 1)
             panels.addLayout(panel, 1)
             view.moved.connect(lambda v=view: self._sync(v))
         compare_layout.addLayout(panels, 1)
-        self.view_note = QLabel("滚轮缩放 · 拖动平移 · 两期同步")
+        for view in self.views:
+            view.setToolTip("滚轮缩放 · 拖动平移 · 两期同步")
+        self.view_note = QLabel()
+        self.view_note.hide()
         self.view_note.setObjectName('muted')
         self.view_note.setWordWrap(True)
         compare_layout.addWidget(self.view_note)
@@ -233,15 +288,19 @@ class ChangeReviewDialog(QDialog):
         self.decision_bar = QWidget()
         decisions = QHBoxLayout(self.decision_bar)
         decisions.setContentsMargins(0, 0, 0, 0)
-        self.keep = self.button("有真实变化 · 保留（1）", lambda: self._mark("keep"))
-        self.reject_button = self.button("无真实变化 · 剔除（2）", lambda: self._mark("reject"))
+        self.keep = self.button("保留（1）", lambda: self._mark("keep"))
+        self.keep.setToolTip("保留真实变化（快捷键 1）")
+        self.reject_button = self.button("剔除（2）", lambda: self._mark("reject"))
+        self.reject_button.setToolTip("剔除非真实变化（快捷键 2）")
         self.keep.setObjectName('keep')
         self.reject_button.setObjectName('reject')
         for button in (self.keep, self.reject_button):
-            button.setMinimumHeight(40)
+            button.setFixedSize(108, 36)
             decisions.addWidget(button)
-        compare_layout.addWidget(self.decision_bar)
-        controls = QHBoxLayout()
+        navigation = QWidget()
+        controls = QHBoxLayout(navigation)
+        controls.setContentsMargins(0, 0, 0, 0)
+        controls.setSpacing(6)
         self.previous = self.button("‹ 上一条", lambda: self._step(-1))
         self.next = self.button("下一条 ›", lambda: self._step(1))
         self.undo = self.button('撤销', self._undo)
@@ -256,26 +315,35 @@ class ChangeReviewDialog(QDialog):
         menu.addAction('操作说明', self._help)
         more.setMenu(menu)
         controls.addWidget(more)
-        controls.addStretch()
         self.record_label = QLabel('判断后自动保存')
         self.record_label.setObjectName('muted')
-        controls.addWidget(self.record_label)
-        compare_layout.addLayout(controls)
+        self.action_bar = ReviewActionBar(self.decision_bar, navigation)
+        compare_layout.addWidget(self.action_bar)
         splitter.addWidget(compare)
-        splitter.setSizes([240, 1000])
+        splitter.setHandleWidth(12)
+        splitter.setSizes([224, 820])
         splitter.setStretchFactor(1, 1)
         layout.addWidget(splitter, 1)
-        self.message = QLabel("正在准备影像，请稍候…")
+        self.message = ReviewFeedback("正在准备影像，请稍候…")
         self.message.setWordWrap(True)
         self.message.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        footer = QHBoxLayout()
+        footer = QWidget()
+        footer.setObjectName('reviewFooter')
+        footer_row = QHBoxLayout(footer)
+        footer_row.setContentsMargins(24, 10, 12, 10)
+        footer_row.setSpacing(12)
+        feedback = QVBoxLayout()
+        feedback.setSpacing(3)
         self.message.setObjectName('muted')
-        footer.addWidget(self.message, 1)
+        feedback.addWidget(self.record_label)
+        feedback.addWidget(self.message)
+        footer_row.addLayout(feedback, 1)
         self.retry_record = self.button('重试保存判断', lambda: self._persist(self._record_after))
         self.retry_record.hide()
-        footer.addWidget(self.retry_record)
-        footer.addWidget(self.button("关闭", self.close))
-        layout.addLayout(footer)
+        footer_row.addWidget(self.retry_record)
+        footer_row.addWidget(self.save_button)
+        footer_row.addWidget(QSizeGrip(self), 0, Qt.AlignmentFlag.AlignBottom)
+        root.addWidget(footer)
         for key, callback in (("1", self.keep.click), ("2", self.reject_button.click),
                               ("3", self.next_pending.trigger), ("Ctrl+S", self.save_button.click),
                               ("Ctrl+Z", self.undo.click), ("Space", self.overlay_check.toggle)):
@@ -287,6 +355,10 @@ class ChangeReviewDialog(QDialog):
         service.stopped.connect(self._stopped)
         service.progress.connect(self._save_progress)
         self._controls(True)
+
+    def _view_status(self, text):
+        self.view_note.setText(text)
+        self.view_note.setVisible(bool(text))
 
     @staticmethod
     def button(text, callback):
@@ -358,17 +430,34 @@ class ChangeReviewDialog(QDialog):
             return
         dialog = QDialog(self)
         dialog.setWindowTitle('复核汇总')
-        dialog.resize(850, 460)
-        layout = QVBoxLayout(dialog)
-        note = QLabel('判断记录自动保存。应用后才更新正式成果；未复核项暂时保留。')
+        dialog.resize(820, min(600, 232 + 36 * self.pairs.count()))
+        dialog.setMinimumSize(620, 280)
+        apply_review_style(dialog)
+        root = QVBoxLayout(dialog)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
+        root.addWidget(ReviewTitleBar(dialog, '复核汇总', minimize=False))
+        body = QWidget()
+        layout = QVBoxLayout(body)
+        layout.setContentsMargins(24, 16, 24, 16)
+        layout.setSpacing(12)
+        root.addWidget(body, 1)
+        note = QLabel('应用后更新正式成果；未复核项暂时保留。')
         note.setWordWrap(True)
-        layout.addWidget(note)
+        note.setObjectName('muted')
         table = QTableWidget(self.pairs.count(), 5, dialog)
         table.setHorizontalHeaderLabels(['区域与期次', '待复核', '已保留', '已剔除', '成果状态'])
         table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        table.setShowGrid(False)
+        table.setWordWrap(False)
+        table.verticalHeader().setDefaultSectionSize(36)
+        table.horizontalHeader().setMinimumHeight(36)
         table.verticalHeader().hide()
+        for col in range(1, 4):
+            table.setColumnWidth(col, 80)
+        table.setColumnWidth(4, 150)
         table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         for i in range(self.pairs.count()):
             state = self.pair_states.get(i, {})
@@ -377,9 +466,14 @@ class ChangeReviewDialog(QDialog):
                                                for s in ('pending', 'keep', 'reject')]
             values.append('待应用' if state.get('modified') else '与正式成果一致' if state.get('known') else '尚未打开')
             for col, value in enumerate(values):
-                table.setItem(i, col, QTableWidgetItem(value))
+                item = QTableWidgetItem(value)
+                item.setToolTip(value)
+                if 1 <= col <= 3:
+                    item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+                table.setItem(i, col, item)
         table.selectRow(max(0, self.pair_index))
         layout.addWidget(table, 1)
+        layout.addWidget(note)
         actions = QHBoxLayout()
         def review():
             index = table.currentRow()
@@ -395,8 +489,10 @@ class ChangeReviewDialog(QDialog):
         actions.addWidget(self.button('返回所选组复核', review))
         actions.addStretch()
         apply = self.button('应用复核结果', lambda: (dialog.accept(), self._save()))
+        apply.setObjectName('apply')
         apply.setEnabled(self.dirty)
         actions.addWidget(apply)
+        actions.addWidget(QSizeGrip(dialog), 0, Qt.AlignmentFlag.AlignBottom)
         layout.addLayout(actions)
         table.cellDoubleClicked.connect(lambda *_: review())
         dialog.exec()
@@ -457,7 +553,7 @@ class ChangeReviewDialog(QDialog):
             self.titles[0].setText("前期 · " + str(data["pair"]["before_period"]))
             self.titles[1].setText("后期 · " + str(data["pair"]["after_period"]))
             self.message.setText(data["warning"] or self._application_feedback or
-                                 '判断记录自动保存；点击“应用复核结果”才更新正式成果。')
+                                 '')
             self._application_feedback = ''
             self.record_label.setText('判断记录已保存' if any(f['status'] != 'pending' for f in self.features) else '判断后自动保存')
             if not self.features:
@@ -491,15 +587,16 @@ class ChangeReviewDialog(QDialog):
                     view.load(image, data["geometry"])
                 self._overlay(self.overlay_check.isChecked())
                 self.preview_valid = data["has_images"]
-                self.view_note.setText('；'.join(data['warnings']) or
-                    f'滚轮缩放 · 拖动平移 · 两期同步   |   当前范围约 {data["span_m"]:.0f} 米')
+                self._view_status('；'.join(data['warnings']))
+                for view in self.views:
+                    view.setToolTip(f'滚轮缩放 · 拖动平移 · 两期同步\n当前范围约 {data["span_m"]:.0f} 米')
             except ValueError as exc:
                 self._failed(op, str(exc))
             finally:
                 self._syncing = False
         elif op == 'record':
             self.record_unsaved = False
-            self.record_label.setText('判断记录已自动保存')
+            self.record_label.setText('判断已保存')
             after, self._record_after = self._record_after, None
             self._controls()
             if after:
@@ -531,7 +628,7 @@ class ChangeReviewDialog(QDialog):
             self.preview_valid = False
             for view in self.views:
                 view.clear_image()
-            self.view_note.setText("影像未能显示，请检查影像文件；也可以暂时跳过这一条。")
+            self._view_status("影像未能显示，请检查影像文件；也可以暂时跳过这一条。")
         if op == "open":
             self.pair_index = -1
         if op == 'record':
@@ -609,7 +706,7 @@ class ChangeReviewDialog(QDialog):
 
     def _item_text(self, i):
         feature = self.features[i]
-        return f'{i + 1:04d} · {change_text(feature["change_type"])}\n{STATUS_TEXT[feature["status"]]}'
+        return f'{i + 1:04d} · {change_text(feature["change_type"])}'
 
     def _style_item(self, i):
         state = self.features[i]['status']
@@ -629,12 +726,14 @@ class ChangeReviewDialog(QDialog):
             painter.drawEllipse(3, 3, 10, 10)
         painter.end()
         self.items.item(i).setIcon(QIcon(icon))
-        self.items.item(i).setForeground(color)
-        self.items.item(i).setSizeHint(QSize(180, 64))
+        self.items.item(i).setForeground(self.palette().color(QPalette.ColorRole.WindowText))
+        self.items.item(i).setToolTip(STATUS_TEXT[state])
+        self.items.item(i).setSizeHint(QSize(180, 38))
 
     def _counts(self):
         counts = {state: sum(f["status"] == state for f in self.features) for state in STATUS_TEXT}
-        self.counts.setText(f'已复核 {counts["keep"] + counts["reject"]}/{len(self.features)}  ·  保留 {counts["keep"]}  ·  剔除 {counts["reject"]}')
+        self.counts.setText(f'已复核 {counts["keep"] + counts["reject"]} / {len(self.features)}')
+        self.counts.setToolTip(f'保留 {counts["keep"]} · 剔除 {counts["reject"]}')
         self.list_title.setText(f'变化候选（{len(self.features)}）')
         pending = sum(bool(d.get('modified')) for d in self.pair_states.values())
         self.save_button.setText(f'应用复核结果（{pending} 组）' if pending else '应用复核结果')
@@ -670,9 +769,10 @@ class ChangeReviewDialog(QDialog):
     def _details(self):
         index = self.items.currentRow()
         self.details.setText('' if index < 0 else
-            f'候选 {index + 1:04d} · {change_text(self.features[index]["change_type"])}')
+            f'候选 {index + 1:04d} · {change_text(self.features[index]["change_type"])} · {STATUS_TEXT[self.features[index]["status"]]}')
         if index >= 0:
-            self.record_label.setText(f'{STATUS_TEXT[self.features[index]["status"]]} · 判断自动保存')
+            self.record_label.setText('判断自动保存')
+            self.details.setToolTip(STATUS_TEXT[self.features[index]['status']])
 
     def _selection(self, index):
         self.preview_valid = False
@@ -693,7 +793,7 @@ class ChangeReviewDialog(QDialog):
         if index < 0 or not self.features or self.waiting:
             return
         self.preview_valid = False
-        self.view_note.setText("正在读取该条变化附近的前后期影像…")
+        self._view_status("正在读取前后期影像…")
         self._request("preview", id=self.features[index]["id"], context=self.context.currentData())
 
     def _mark(self, state):

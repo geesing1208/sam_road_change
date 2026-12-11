@@ -904,6 +904,8 @@ def finalize_auto_candidates(records, audit, width_audit, counts, *, presence_au
     from .auto_change_geometry import render_change_geometry
     changes, geometry_audit = render_change_geometry(
         changes, seeds, assembly, {side: scene.widths for side, scene in scenes.items()}, width_samples)
+    from .review_confidence import attach_review_grades
+    changes = attach_review_grades(changes, seeds, assembly['membership'])
     assembly["change_objects"] = changes
     print(f"[Fast timing] auto_assembly={time.perf_counter()-assembly_started:.6f}s", flush=True)
     io_started = time.perf_counter()
@@ -1009,6 +1011,26 @@ def finalize_auto_candidates(records, audit, width_audit, counts, *, presence_au
                                                  if len(assembly["decisions"]) else {})
         funnel["count_units"] += "; assembled final: network objects"
         (output_dir/"candidate_funnel.json").write_text(json.dumps(funnel, indent=2, ensure_ascii=False), encoding="utf-8")
+    elif internal_outputs:
+        screening = {}
+        for kind in names:
+            rows = candidate_audit.loc[candidate_audit.change_typ == kind]
+            decisions = rows.loc[rows.publication_state != 'accepted']
+            screening[kind] = {
+                'publication_states': rows.publication_state.value_counts().to_dict(),
+                'filtered_reason_counts': dict(Counter(
+                    reason for reasons in decisions.precision_reason.fillna('')
+                    for reason in reasons.split(';') if reason)),
+                'final_count': counts[f'final_{kind}'],
+            }
+        screening['algorithm_reason_counts'] = {
+            key: value for key, value in counts.items()
+            if key.startswith(('v2_structure_reason_', 'v2_structure_existing_', 'v2_patch_qa_'))
+        }
+        screening['assembly_rejection_counts'] = (
+            assembly['decisions'].loc[~assembly['decisions'].accepted, 'reason'].value_counts().to_dict()
+            if len(assembly['decisions']) else {})
+        (output_dir/'candidate_funnel.json').write_text(json.dumps(screening, indent=2, ensure_ascii=False), encoding='utf-8')
     print(f"[Fast timing] diagnostics_export_io={time.perf_counter()-io_started:.6f}s", flush=True)
     return complete_written_auto_result(output_dir, before_period=before_period, after_period=after_period,
                                         min_change_length=min_change_length, elapsed_seconds=elapsed_seconds+time.perf_counter()-started,
@@ -1044,7 +1066,8 @@ def complete_written_auto_result(output_dir, *, before_period, after_period, min
                "presence_change_source": "final_axis_symmetric_qualified_candidates", "width_change_source": "paired_local_profile",
                "min_change_length_m": 32. if min_change_length is None else float(min_change_length),
                "changes_feature_count": len(changes), **{f"{k}_feature_count": int((changes.change_typ == k).sum()) for k in names},
-               "candidate_funnel": str(output_dir/"candidate_funnel.json") if diagnostics else "", "diagnostics": str(gpkg) if diagnostics else "",
+               "candidate_funnel": str(output_dir/"candidate_funnel.json") if (output_dir/"candidate_funnel.json").is_file() else "",
+               "diagnostics": str(gpkg) if diagnostics else "",
                "auto_change_total_seconds": elapsed_seconds+time.perf_counter()-started if elapsed_seconds is not None else None}
     if performance is not None:
         summary['performance'] = performance

@@ -66,8 +66,19 @@ def folder_files(directory):
     return sorted(files, key=lambda p: natural(str(p)))
 
 
-def import_periods(paths):
-    """Return editable drafts. TXT lists stay intact; direct rasters share dates."""
+def unique_period_name(value, occupied=()):
+    """Suggest a new label only; never rename existing periods or sort differently."""
+    base = str(value).strip() or '期次'
+    used = {str(name).casefold() for name in occupied}
+    candidate, suffix = base, 2
+    while candidate.casefold() in used:
+        candidate = f'{base}_{suffix}'
+        suffix += 1
+    return candidate
+
+
+def import_periods(paths, occupied=()):
+    """Filename defaults for single images/TXT; retain recognized same-date tile groups."""
     paths = list(dict.fromkeys(Path(p).resolve() for p in paths))
     rows, covered, groups, errors = [], set(), {}, []
     for path in paths:
@@ -78,8 +89,10 @@ def import_periods(paths):
             continue
         try:
             images = read_list(path)
-            name, reason = identify([p.stem for p in images], [path.stem],
-                                    [p.parent.name for p in images], [path.parent.name])
+            name, reason = path.stem, ''
+            evidence = set().union(*(dates(p.stem) for p in images))
+            if len(evidence) > 1:
+                reason = '清单含多个日期，请确认该清单是否属于同一期'
             covered.update(images)
             rows.append(dict(name=name, source=str(path), count=len(images),
                              origin=path.name, reason=reason, error=''))
@@ -90,13 +103,20 @@ def import_periods(paths):
         if path.suffix.lower() not in RASTER_SUFFIXES or not path.is_file() or path in covered:
             continue
         name, reason = identify([path.stem], [path.parent.name])
-        key = ('date', name) if name else ('unknown', str(path.parent), reason)
+        key = ('date', name) if name else ('file', str(path))
         row = groups.setdefault(key, dict(name=name, paths=[], reason=reason))
         row['paths'].append(path)
     for row in groups.values():
         files = row['paths']
-        rows.append(dict(name=row['name'], source='\n'.join(map(str, files)), count=len(files),
-                         origin='、'.join(p.name for p in files), reason=row['reason'], error=''))
+        rows.append(dict(name=files[0].stem if len(files) == 1 else row['name'],
+                         source='\n'.join(map(str, files)), count=len(files),
+                         origin='、'.join(p.name for p in files),
+                         reason=row['reason'] if any(word in row['reason'] for word in ('多个', '无效')) else '', error=''))
+    used = list(occupied)
+    for row in rows:
+        if row['name']:
+            row['name'] = unique_period_name(row['name'], used)
+            used.append(row['name'])
     rows.sort(key=lambda row: (not bool(row['name']), natural(row['name']), natural(row['origin'])))
     skipped = sum(p in covered for p in paths if p.suffix.lower() in RASTER_SUFFIXES)
     if skipped:

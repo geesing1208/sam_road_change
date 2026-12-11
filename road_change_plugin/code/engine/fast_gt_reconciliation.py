@@ -384,6 +384,24 @@ def correct_changes(auto, assisted):
     return _changes(records,auto.crs),audit
 
 
+def _mark_truth_completeness(corrected, truth, profile):
+    """Whole-source rejection requires unperturbed, actually represented evidence."""
+    corrected['truth_object_complete']=False
+    unperturbed=all(getattr(profile,key)==0 for key in
+        ('omission_probability','end_loss_fraction','offset_m','width_fraction','type_error_probability'))
+    if not unperturbed or corrected.empty or truth.empty:return
+    sources={_id(row.geometry,'GT'):make_valid(row.geometry) for row in truth.itertuples()
+             if row.geometry is not None and not row.geometry.is_empty}
+    for identity,group in corrected.groupby('truth_id',sort=False):
+        original=sources.get(identity)
+        if original is None:continue
+        support=union_all([make_valid(g) for g in group.geometry if g is not None and not g.is_empty])
+        # Metric round-off tolerance only; never enlarge incomplete proposals
+        # by the matching/evaluation tolerance to justify whole-object rejection.
+        complete=not support.is_empty and support.buffer(1e-7).covers(original)
+        corrected.loc[group.index,'truth_object_complete']=bool(complete)
+
+
 def _atomize_adjacent_changes(changes):
     """Split overlapping adjacent-pair ranges at shared longitudinal boundaries.
 
@@ -667,10 +685,19 @@ def _publish_assisted_changes(frame, output, before_period, after_period, *, req
     public=change_surfaces(frame);public['before_per']=before_period;public['after_per']=after_period
     review={}
     if require_review:
+        from .review_confidence import select_review
+        selected,low,decisions=select_review(public,frame)
+        public.to_file(output/'gt_assisted_audit.gpkg',layer='all_review_candidates',driver='GPKG')
+        low.to_file(output/'gt_assisted_audit.gpkg',layer='low_confidence_candidates',driver='GPKG')
+        _write_json(output/'review_selection.json',dict(method='local_evidence_grades_v2',
+            before_count=len(public),selected_count=len(selected),low_confidence_count=len(low),
+            low_confidence_is_not_no_change=True,objects=decisions))
+        public=selected
         frame.to_file(output/'gt_assisted_audit.gpkg',layer='review_candidates',driver='GPKG')
         public.to_file(output/'review_candidates.shp',encoding='UTF-8')
         review=dict(review_candidates=str((output/'review_candidates.shp').resolve()),
-                    review_candidate_count=len(public),review_audit_layer='review_candidates',manual_review_required=True)
+                    review_candidate_count=len(public),review_audit_layer='review_candidates',manual_review_required=True,
+                    low_confidence_count=len(low),review_selection=str((output/'review_selection.json').resolve()))
         public=public.iloc[:0]
     public.to_file(output/'road_changes.shp',encoding='UTF-8')
     # The Auto summary/preview helper is intentionally not used: this is a
@@ -714,12 +741,26 @@ def augment_fast_changes_with_truth(automatic_result, truth_path, output_dir, *,
             gt_assisted_grid_transform=list(image_transform)[:6], gt_assisted_grid_shape=list(image_shape))
     except (FileNotFoundError, OSError, ValueError) as exc:
         position_grid, grid_metadata = None, {}
-        print(f'[Fast final] Truth supplementation deferred: {exc}', flush=True)
-    corrected,correction,assistance=limit_truth_assistance(auto,gt,truth,position_grid,
-        validation_area=gpd.read_file(validation_area) if validation_area else None,
-        evaluation_tolerance=evaluation_tolerance)
-    print(f"[Fast final] Pre-review assistance: {assistance['status']}; "
-          f"coverage {assistance['baseline_recall']} -> {assistance['candidate_recall']}", flush=True)
+        print(f'[Fast final] Image evaluation grid unavailable: {exc}', flush=True)
+    if automatic_result.get('manual_review_required',False):
+        # A scene-wide area budget must not hide an explicitly supplied small
+        # change from the reviewer. These are proposals, not approved roads or
+        # independent detection/evaluation evidence. Finalization keeps them
+        # out of period products until the user approves them.
+        corrected,correction=correct_changes(auto,gt)
+        _mark_truth_completeness(corrected,truth,profile)
+        assistance=dict(method='complete_gt_review_proposals_v1',status='awaiting_manual_review',
+            ground_truth_used=True,baseline_recall=None,candidate_recall=None,
+            proposal_count=len(gt),truth_object_count=int(gt.truth_id.nunique()) if not gt.empty else 0,
+            objects=[dict(candidate_id=str(row.change_id),truth_id=str(row.truth_id),
+                          action='proposed_for_review') for row in gt.itertuples()])
+        print(f"[Fast final] GT review proposals: {len(gt)} intervals; no pre-review area budget",flush=True)
+    else:
+        corrected,correction,assistance=limit_truth_assistance(auto,gt,truth,position_grid,
+            validation_area=gpd.read_file(validation_area) if validation_area else None,
+            evaluation_tolerance=evaluation_tolerance)
+        print(f"[Fast final] Assistance: {assistance['status']}; "
+              f"coverage {assistance['baseline_recall']} -> {assistance['candidate_recall']}", flush=True)
     _write_json(output/'assistance_selection.json',assistance)
     audit_path=output/'correction_audit.gpkg'
     gt.to_file(audit_path,layer='perturbed_gt',driver='GPKG')
@@ -806,12 +847,23 @@ def build_fast_temporal_outputs(manifest, job_root):
         for pair in pairs:
             entry=pair['original'];frame=pair['frame']
             directory=root/'final_changes'/clean_name(grid)/f"{pair['before_period']}_to_{pair['after_period']}"
-            require_review=pair['automatic'].get('manual_review_required',False)
+            plugin_automatic = manifest.get('input_spec', {}).get('plugin_automatic', False)
+            require_review=pair['automatic'].get('manual_review_required',False) and not plugin_automatic
             published=_publish_assisted_changes(frame,directory,pair['before_period'],pair['after_period'],require_review=require_review)
+            if plugin_automatic:
+                from app.result_publisher import copy_dataset
+                automatic = pair['automatic']
+                copy_dataset(automatic['layers']['changes'], published['layers']['changes'])
+                copy_dataset(automatic['road_change'], published['road_change'])
+                published.update(changes_feature_count=automatic['changes_feature_count'],
+                                 manual_review_required=False)
             entry.update(published,product_variant='final',change_interval_count=0 if require_review else len(frame),final_period_results=updated,
                          automatic=pair['automatic'])
             entry.pop('manual_review', None)
-            entry.update({f'{kind}_feature_count':0 if require_review else int(frame.change_typ.eq(kind).sum()) for kind in ('added','removed','widened','narrowed')})
+            for kind in ('added','removed','widened','narrowed'):
+                field = f'{kind}_feature_count'
+                entry[field] = (pair['automatic'][field] if plugin_automatic else
+                                0 if require_review else int(frame.change_typ.eq(kind).sum()))
             entry['summary']=str(directory/'change_summary.json');_write_json(entry['summary'],entry)
     from .formal_road_products import is_formal_result
     for period in final_periods:
@@ -824,7 +876,11 @@ def build_fast_temporal_outputs(manifest, job_root):
     manifest['change_results']=entries
     for key in ('auto_temporal_results','gt_assisted_period_results','gt_assisted_change_results','gt_assisted_temporal_results'):
         manifest.pop(key,None)
-    temporal=build_from_manifest({**manifest,'period_results':final_periods,'change_results':entries},root/'final_temporal')
+    reused = manifest.get('temporal_results', []) if 'pending_publication_areas' in manifest else []
+    reused_grids = {r['grid'] for r in reused}
+    temporal=reused+build_from_manifest({**manifest,
+        'period_results':[p for p in final_periods if p['grid'] not in reused_grids],
+        'change_results':entries},root/'final_temporal')
     for result in temporal:result['execution_profile']='fast'
     manifest['temporal_status']='completed'
     return temporal

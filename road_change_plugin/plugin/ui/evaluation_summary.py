@@ -85,12 +85,12 @@ def evaluation_context(descriptor, path):
         '不同成果版本的评价不能直接视为同一结果。', '报告路径：' + str(path)))
 
 
-def show_evaluation(parent, descriptor, path):
+def show_evaluation(parent, descriptor, path, *, original_automatic=False):
     from PySide6.QtWidgets import QDialog, QVBoxLayout, QPlainTextEdit, QPushButton
     from PySide6.QtGui import QDesktopServices
     from PySide6.QtCore import QUrl
     dialog = QDialog(parent)
-    dialog.setWindowTitle('评价报告')
+    dialog.setWindowTitle('原始自动成果评价' if original_automatic else '评价报告')
     dialog.resize(680, 530)
     layout = QVBoxLayout(dialog)
     details = QPlainTextEdit()
@@ -102,7 +102,9 @@ def show_evaluation(parent, descriptor, path):
                 (('道路完整度', 'completeness'), ('中心线平均偏移', 'offset'))))
     details.setPlainText(sections + '\n' + values.get('position_note', '')
                          + '\n' + values.get('centerline_note', '')
-                         + '\n\n评价依据\n' + evaluation_context(descriptor, path))
+                         + '\n\n评价依据\n' + (
+                             '使用独立真值评价原始自动变化图层。\n报告路径：' + str(path)
+                             if original_automatic else evaluation_context(descriptor, path)))
     layout.addWidget(details, 1)
     open_file = QPushButton('打开原始评价报告')
     open_file.clicked.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(path))))

@@ -60,25 +60,71 @@ class ProjectState:
         self.path = self.work / 'project_state.json'
         self.results_path = self.work / 'current_results.json'
 
-    def configuration_signature(self):
+    def configuration_signature(self, *, include_files=True):
         path = self.root / 'project_config.json'
         config = read_json(path) if path.is_file() else {}
         keys = ('validation_areas', 'area_periods', 'area_truths',
                 'area_irmad_references', 'output_root', 'plugin_processing_parameters')
         content = {key: config.get(key) for key in keys}
-        return hashlib.sha256(json.dumps(content, sort_keys=True, ensure_ascii=False).encode('utf8')).hexdigest()
+        if config.get("period_order") == "input":
+            content["period_order"] = "input"
+        if not include_files:
+            return hashlib.sha256(json.dumps(content, sort_keys=True, ensure_ascii=False).encode('utf8')).hexdigest()
+        # Lists are small text inputs; large rasters are checked by metadata only.
+        # Never traverse directories or load full raster datasets in the UI.
+        files = {}
+        def capture(value, base, expand_list=False):
+            if not value:
+                return
+            path = (base / value).resolve()
+            if str(path) in files:
+                return
+            try:
+                info = path.stat()
+                files[str(path)] = [info.st_size, info.st_mtime_ns]
+                if expand_list and path.suffix.lower() == '.txt':
+                    if info.st_size > 8 * 1024 * 1024:
+                        return
+                    raw = path.read_bytes()
+                    files[str(path)].append(hashlib.sha256(raw).hexdigest())
+                    try:
+                        text = raw.decode('utf-8-sig')
+                    except UnicodeDecodeError:
+                        text = raw.decode('gb18030')
+                    for line in text.splitlines():
+                        line = line.strip().strip('"')
+                        if line and not line.startswith('#'):
+                            raster = (path.parent / line).resolve()
+                            capture(str(raster), self.root)
+                            for suffix in ('.msk', '.aux.xml', '.ovr'):
+                                sidecar = Path(str(raster) + suffix)
+                                if sidecar.is_file():
+                                    capture(str(sidecar), self.root)
+            except (OSError, UnicodeError):
+                files[str(path)] = ['unreadable']
+        for row in config.get('validation_areas', []) + config.get('area_truths', []):
+            if row[-1]:
+                for path in self.dataset_files(self.root / row[-1]):
+                    capture(str(path), self.root)
+        for rows in config.get('area_periods', {}).values():
+            for _, source in rows:
+                capture(source, self.root, expand_list=True)
+        content['input_files_v1'] = files
+        return 'inputs-v1:' + hashlib.sha256(json.dumps(content, sort_keys=True, ensure_ascii=False).encode('utf8')).hexdigest()
 
     def configuration_status(self):
         signature = self.state().get('configuration_signature')
         if not signature:
             return 'unknown'
+        if not signature.startswith('inputs-v1:'):
+            return 'unknown' if signature == self.configuration_signature(include_files=False) else 'changed'
         return 'current' if signature == self.configuration_signature() else 'changed'
 
-    def remember_configuration(self):
+    def remember_configuration(self, *, include_files=True):
         """Before the first edit of a legacy project, retain its old configuration."""
         state = self.state()
         if state and not state.get('configuration_signature'):
-            state['configuration_signature'] = self.configuration_signature()
+            state['configuration_signature'] = self.configuration_signature(include_files=include_files)
             write_json(self.path, state)
 
     def state(self):
@@ -117,6 +163,9 @@ class ProjectState:
         manifest = self.manifest()
         if state.get('action', 'all') != 'all':
             return manifest.is_file()
+        if not manifest.is_file():
+            # The host can be stopped just after committing a successful preflight.
+            return bool(state.get('run_id') and state.get('parameters', {}).get('plugin_automatic'))
         data = read_json(manifest) if manifest.is_file() else {}
         job = Path(data.get('job_root') or manifest.parent)
         return (job / 'job_state.json').is_file()
@@ -217,6 +266,22 @@ class ProjectState:
                      last_error='', parameters=copy.deepcopy(data))
         state['configuration_signature'] = self.configuration_signature()
         write_json(self.results_path, [])
+        write_json(self.path, state)
+        return state
+
+    def can_update(self):
+        current = self.descriptor()
+        return (current and current['status'] == 'completed'
+                and current['data'].get('input_spec', {}).get('plugin_automatic')
+                and Path(current['data'].get('output_root', '')).resolve() == self.output)
+
+    def update_inputs(self, data):
+        index = self.output / 'result_index.json'
+        if index.is_file() and Path(read_json(index).get('project_root', str(self.root))).resolve() != self.root:
+            raise ValueError('成果目录属于其他项目，不能更新')
+        state = self.state()
+        state.update(status='running', action='all', scope=None, last_error='',
+                     parameters=copy.deepcopy(data), configuration_signature=self.configuration_signature())
         write_json(self.path, state)
         return state
 

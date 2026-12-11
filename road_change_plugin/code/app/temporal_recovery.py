@@ -69,7 +69,8 @@ def run_temporal(args, pipeline):
         for key in ('temporal_results', 'change_results'):
             manifest[key] = ([r for r in manifest.get(key, []) if str(r.get('grid')) != grid] if grid else []) + scoped.get(key, [])
         # A selected area cannot mark unfinished areas as complete.
-        expected = set(pipeline._manifest_period_plan(manifest))
+        minimum = 3 if manifest.get('input_spec', {}).get('plugin_automatic') else 2
+        expected = {area for area, periods in pipeline._manifest_period_plan(manifest).items() if len(periods) >= minimum}
         ready = {str(r['grid']) for r in manifest['temporal_results'] if pipeline._temporal_result_ready(r)}
         complete = expected <= ready
         manifest.update(temporal_status='completed' if complete else 'pending',

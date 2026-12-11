@@ -23,6 +23,9 @@ def scoped_downstream(manifest, grid, pipeline, *, invalidate=False, pairs=None)
             manifest[key] = [r for r in manifest.get(key, []) if str(r.get('grid')) != grid] + scoped.get(key, [])
     for key in ('fast_finalization_state', 'temporal_status', 'downstream_updated_at'):
         if key in scoped:manifest[key] = scoped[key]
+    if scoped.get('automatic_areas', {}).get(grid) != manifest.get('automatic_areas', {}).get(grid):
+        manifest.setdefault('automatic_areas', {})[grid] = scoped['automatic_areas'][grid]
+        manifest.pop('automatic_analysis', None)
     if invalidate:manifest.pop('evaluation_summary', None)
     else:pipeline.aggregate_change_evaluations(manifest, Path(manifest.get('job_root') or '.'))
 

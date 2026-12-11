@@ -57,6 +57,8 @@ def read_results(path, *, include_pending=False):
         products = entry.get("published") or entry
         for key in ("life_shp", "observations_shp", "events_shp", "event_parts_shp", "lineage_shp"):
             add("road_temporal", products.get(key), f"{entry.get('grid', '')} / {key}", {"grid": entry.get("grid")})
+        add('road_temporal', products.get('entity_database'),
+            f"{entry.get('grid', '')} / 道路实体数据库", {'grid': entry.get('grid'), 'format': 'sqlite'})
     summary = manifest.get("evaluation_summary") or {}
     for key in ("csv", "json"):
         add("road_evaluation", summary.get(key), f"精度评价 / {key}", {})

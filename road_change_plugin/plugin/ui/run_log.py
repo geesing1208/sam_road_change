@@ -6,7 +6,7 @@ from html import escape
 from PySide6.QtCore import Signal
 from PySide6.QtGui import QTextCursor
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QComboBox,
-    QPushButton, QTextEdit, QDialog, QPlainTextEdit, QApplication, QLabel)
+    QPushButton, QTextEdit, QDialog, QPlainTextEdit, QApplication, QLabel, QSizePolicy)
 
 
 from ..diagnostics import failure_summary, known_failure
@@ -60,20 +60,25 @@ class RunLogPanel(QWidget):
         self.width_reports = set()
         self.setMinimumSize(0, 100)
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(4)
+        layout.setContentsMargins(0, 6, 0, 0)
+        layout.setSpacing(6)
         tools = QHBoxLayout()
         self.filter = QComboBox()
+        self.filter.setMinimumWidth(100)
+        self.filter.setMaximumWidth(210)
+        self.filter.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         for title, value in (('关键日志', 'normal'), ('警告与错误', 'issues'), ('全部（含调试）', 'all')):
             self.filter.addItem(title, value)
         self.filter.setAccessibleName('日志级别')
         self.filter.currentIndexChanged.connect(self.render)
+        tools.setSpacing(6)
         tools.addWidget(self.filter, 1)
-        copy = QPushButton('复制')
+        tools.addStretch(1)
+        copy = self.copy_button = QPushButton('复制')
         copy.setToolTip('复制当前筛选显示的日志')
         copy.clicked.connect(lambda: QApplication.clipboard().setText(self.text.toPlainText()))
         tools.addWidget(copy)
-        folder = QPushButton('目录')
+        folder = self.folder_button = QPushButton('目录')
         folder.setToolTip('打开日志目录')
         folder.clicked.connect(open_folder)
         tools.addWidget(folder)
@@ -86,6 +91,7 @@ class RunLogPanel(QWidget):
         self.text.setReadOnly(True)
         self.text.setMinimumSize(0, 40)
         self.text.document().setMaximumBlockCount(2000)
+        self.text.document().setDocumentMargin(8)
         layout.addWidget(self.text, 1)
 
     def set_error(self, text):

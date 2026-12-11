@@ -371,6 +371,9 @@ def recommend(data, *, force=False, use_cache=True, probe=None):
     selections, issues = {}, []
     root = data.get('project_root') or data.get('root')
     cache_dir = Path(root) / '_work/reference_selection' if root and use_cache else None
+    if any(not str(boundary).strip() for _, boundary in data.get('areas', [])):
+        from app.input_packages import resolve_areas
+        data = {**data, **resolve_areas(root, data['areas'], data['periods'])}
     for area, boundary in data.get('areas', []):
         if refs.get(area) and not force:
             continue
@@ -407,7 +410,12 @@ def recommend(data, *, force=False, use_cache=True, probe=None):
                                    supplemental_sampling=supplemental, close_candidates=close_ranking(samples),
                                    basis='相同位置试跑的道路中心线长度，非真值精度')
             if selected is None:
-                issues.append(f'{area}：模型试跑未获得足够的有效道路样本，请手动选择参考期')
+                if data.get('allow_first_period_reference') and sources:
+                    refs[area] = sources[0][0]
+                    selections[area].update(period=refs[area], method='first_period_no_road_samples',
+                                            basis='有效道路抽样不足，按任务期次顺序选择第一期')
+                else:
+                    issues.append(f'{area}：模型试跑未获得足够的有效道路样本，请手动选择参考期')
             else:
                 refs[area] = selected
         except (OSError, ValueError, RuntimeError, rasterio.errors.RasterioError) as exc:

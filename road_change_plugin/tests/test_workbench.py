@@ -43,6 +43,8 @@ class WorkbenchTests(unittest.TestCase):
             self.w.resize(width, 650)
             APP.processEvents()
             APP.processEvents()
+            from PySide6.QtTest import QTest
+            QTest.qWait(20)
             self.assertEqual(self.w.scroll.horizontalScrollBar().maximum(), 0)
             self.assertLessEqual(self.w.minimumSizeHint().width(), 300)
         self.w.workspace.setSizes([300, 210])
@@ -134,9 +136,10 @@ class WorkbenchTests(unittest.TestCase):
         self.assertTrue(self.w.recent_projects.isHidden())
 
     def test_result_actions_share_row_and_wrap_without_clipping(self):
+        self.w.result_group.toggle.setChecked(True)
         self.assertTrue(self.w.processing_hint.isHidden())
         self.assertTrue(self.w.evaluation_note.isHidden())
-        buttons = [self.w.review_button, self.w.report_button, self.w.locate_button]
+        buttons = [self.w.review_button, self.w.locate_button]
         self.w.resize(780, 750)
         APP.processEvents()
         self.assertEqual(len({button.y() for button in buttons}), 1)
@@ -144,6 +147,8 @@ class WorkbenchTests(unittest.TestCase):
             self.w.resize(width, 650)
             APP.processEvents()
             APP.processEvents()
+            from PySide6.QtTest import QTest
+            QTest.qWait(20)
             self.assertEqual(self.w.scroll.horizontalScrollBar().maximum(), 0)
             for button in buttons:
                 self.assertTrue(self.w.result_actions.rect().contains(button.geometry()))
@@ -156,17 +161,22 @@ class WorkbenchTests(unittest.TestCase):
             self.w.setGeometry(geometry)
             APP.processEvents()
             APP.processEvents()
+            from PySide6.QtTest import QTest
+            QTest.qWait(20)
             self.assertEqual(self.w.scroll.verticalScrollBar().maximum(), 0)
             self.assertEqual(self.w.scroll.horizontalScrollBar().maximum(), 0)
             self.assertTrue(self.w.scroll.viewport().rect().contains(
                 self.w.locate_button.mapTo(self.w.scroll.viewport(), self.w.locate_button.rect().bottomRight())))
-        self.assertEqual(initial_window_geometry(QRect(0, 0, 1920, 1040)).size().toTuple(), (820, 600))
+        self.assertEqual(initial_window_geometry(QRect(0, 0, 1920, 1040)).size().toTuple(), (1000, 640))
 
     def test_metrics_switch_rows_and_keep_units(self):
-        for width, columns in ((1280, 5), (360, 3), (1280, 5)):
+        self.w.result_group.toggle.setChecked(True)
+        for width, columns in ((1280, 5), (360, 2), (1280, 5)):
             self.w.resize(width, 700)
             APP.processEvents()
             APP.processEvents()
+            from PySide6.QtTest import QTest
+            QTest.qWait(20)
             self.assertEqual(self.w.metric_cards.columns, columns)
             self.assertEqual(self.w.scroll.horizontalScrollBar().maximum(), 0)
         report = self.case.root / 'offset.json'

@@ -31,6 +31,9 @@ class SyntheticRunner(TaskSignals):
         self.running = False
         self.commands = []
         self.missing = []
+        self.task_id = 'internal-test'
+        self._cancelled = False
+        self.process = self
 
     def missing_runtime(self, profile):
         return self.missing
@@ -41,7 +44,22 @@ class SyntheticRunner(TaskSignals):
     def start(self, args, profile):
         self.commands.append(list(args))
         self.running = True
+        self._cancelled = False
         self.task_started.emit({'task_id': 'internal-test'})
+        if '--plugin-preflight-gate' in args:
+            refs = json.loads(args[args.index('--irmad-reference')+1])
+            self.task_progress.emit(dict(task_id=self.task_id,event=dict(stage='preflight-ready',area_irmad_references=refs,reference_selections={})))
+
+    def write(self, payload):
+        message = json.loads(payload)
+        if message['action'] == 'verify':
+            self.task_progress.emit(dict(task_id=self.task_id,event=dict(stage='preflight-commit')))
+        else:
+            # Model the effective backend arguments after the continuation handshake.
+            args=self.commands[-1]
+            args[args.index('--run-id')+1]=message['run_id']
+            args.remove('--plugin-preflight-gate')
+        return len(payload)
 
     def cancel(self):
         self.running = False
@@ -82,6 +100,8 @@ class ProjectLifecycleTests(unittest.TestCase):
         runner.start()
         self.addCleanup(runner.stop)
         self.controller = Controller()
+        # Lifecycle tests exercise the post-preflight path; no GIS/model work here.
+        self.controller.preflight_ready.connect(lambda p:self.controller.continue_preflight(p['task_id']))
         self.addCleanup(self.controller.shutdown)
         self.errors, self.finished = [], []
         self.controller.task_failed.connect(self.errors.append)

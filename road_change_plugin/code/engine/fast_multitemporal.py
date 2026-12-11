@@ -6,7 +6,7 @@ from shapely import from_wkt, union_all, prepare
 from shapely.ops import substring
 from .auto_presence_candidates import LongitudinalCoverage
 
-AUTO_REVISION = 'fast2_evidence_v7_local_width_human_review'
+AUTO_REVISION = 'fast2_evidence_v16_review_confidence_strict'
 
 
 def dependency_periods(names,before,after):

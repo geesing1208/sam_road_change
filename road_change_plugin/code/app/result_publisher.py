@@ -334,11 +334,12 @@ class ResultPublisher:
         scope = state.get("scope")
         if not scope or state.get("status") not in {"running", "cancelled", "failed"}:
             return None
-        replace = str(area) == scope.get("grid")
+        selected = next((row for row in scope.get('areas', [scope]) if str(area) == row.get('grid')), None)
+        replace = selected is not None
         if kind == "periods":
-            replace = replace and str(key) in scope.get("periods", [])
+            replace = replace and str(key) in selected.get("periods", [])
         elif kind == "changes":
-            replace = replace and str(key) in scope.get("changes", [])
+            replace = replace and str(key) in selected.get("changes", [])
         if replace:
             return None
         node = self.index.get("areas", {}).get(str(area), {}).get(kind, {})
@@ -510,6 +511,7 @@ class ResultPublisher:
             ("event_parts_shp", "event_parts.shp"),
             ("lineage_shp", "road_lineage.shp"),
             ("width_evolution", "width_evolution.csv"),
+            ("entity_database", "road_entities.sqlite"),
         ), base_dir=base_dir)
         if published:
             if result.get('execution_profile')=='fast':self._final_attributes(published)
@@ -563,12 +565,37 @@ class ResultPublisher:
 
     def publish_manifest(
         self, manifest: dict, *, source_manifest: Path | str | None = None, temporal_only: bool = False,
+        updated_areas: set[str] | None = None,
     ) -> dict:
         if manifest.get('fast_finalization_state') == 'pending':
             return self.index
+        if manifest.get('automatic_analysis'):
+            self.index['automatic_analysis'] = manifest['automatic_analysis']
+            self.index['automatic_areas'] = manifest['automatic_areas']
+            if not temporal_only:
+                scope = manifest.get('period_orders', {})
+                for grid in list(self.index['areas']):
+                    if grid not in scope:
+                        del self.index['areas'][grid]
+                        continue
+                    plan = scope[grid]
+                    node = self.index['areas'][grid]
+                    periods = set(plan['period_order'])
+                    pairs = {f'{before}_to_{after}' for before, after in plan['change_pairs']}
+                    node['periods'] = {k: v for k, v in node['periods'].items() if k in periods}
+                    node['changes'] = {k: v for k, v in node['changes'].items() if k in pairs}
+                    if len(periods) < 3:
+                        node['temporal'] = {}
+                    if not manifest.get('evaluation_summary'):
+                        node['evaluation'] = {}
         run_id = manifest.get("run_id", "")
+        def pending(entry):
+            return (updated_areas is None or entry.get('grid') in updated_areas
+                    or not entry.get('published')
+                    or any(not Path(path).is_file() for path in entry['published'].values()))
+
         for entry in ([] if temporal_only else manifest.get('final_period_results',manifest.get('period_results',[])) or []):
-            if isinstance(entry, dict) and entry.get("status") not in {"failed", "stale"}:
+            if isinstance(entry, dict) and entry.get("status") not in {"failed", "stale"} and pending(entry):
                 published = self.publish_period(
                     entry.get("grid"), entry.get("period"), entry,
                     run_id=run_id, save=False,
@@ -576,7 +603,7 @@ class ResultPublisher:
                 if published:
                     entry["published"] = published
         for entry in ([] if temporal_only else manifest.get('change_results',[]) or []):
-            if isinstance(entry, dict) and entry.get("status") not in {"failed", "stale"}:
+            if isinstance(entry, dict) and entry.get("status") not in {"failed", "stale"} and pending(entry):
                 published = self.publish_change(
                     entry.get("grid"), entry.get("before_period"), entry.get("after_period"),
                     entry, run_id=run_id, save=False,
@@ -584,7 +611,7 @@ class ResultPublisher:
                 if published:
                     entry["published"] = published
         for entry in (manifest.get('temporal_results',[]) or []):
-            if isinstance(entry, dict):
+            if isinstance(entry, dict) and pending(entry):
                 published = self.publish_temporal(entry.get("grid"), entry, save=False)
                 if published:
                     entry["published"] = published
@@ -687,7 +714,7 @@ def result_index_from_manifest(
         published = entry.get("published") if isinstance(entry.get("published"), dict) else {}
         area_node["temporal"] = {
             key: path_text(published.get(key) or entry.get(key))
-            for key in ("life_shp", "observations_shp", "events_shp", "event_parts_shp", "lineage_shp", "review_shp")
+            for key in ("life_shp", "observations_shp", "events_shp", "event_parts_shp", "lineage_shp", "review_shp", "entity_database")
             if published.get(key) or entry.get(key)
         }
     summary = manifest.get("evaluation_summary")
