@@ -932,6 +932,12 @@ def finalize_auto_candidates(records, audit, width_audit, counts, *, presence_au
                      'assembly_membership.csv', 'assembly_decisions.csv',
                      'assembly_summary.json', 'candidate_funnel.json'):
             (output_dir/name).unlink(missing_ok=True)
+    if internal_outputs:
+        review_path = output_dir / 'review_candidates.shp'
+        candidates = candidate_audit.loc[candidate_audit.publication_state == 'review',
+                                         ['change_typ', 'precision_reason', 'geometry']]
+        candidates = candidates.rename(columns={'precision_reason': 'reason'}).to_crs(output_crs)
+        candidates.to_file(review_path, encoding='UTF-8')
     if diagnostics:
         gpkg = output_dir / "auto_diagnostics.gpkg"
         changes.to_file(gpkg, layer="changes", driver="GPKG")
@@ -1073,6 +1079,8 @@ def complete_written_auto_result(output_dir, *, before_period, after_period, min
         summary['performance'] = performance
     if (output_dir/"assembly_summary.json").is_file():
         summary["network_assembly"] = str(output_dir/"assembly_summary.json")
+    if (output_dir/"review_candidates.shp").is_file():
+        summary["pending_candidates"] = str(output_dir/"review_candidates.shp")
     summary_path = output_dir/"change_summary.json"
     summary_path.write_text(json.dumps(summary, indent=2, ensure_ascii=False), encoding="utf-8")
     return {"output": str(output_dir), "summary": str(summary_path), "road_changes": str(public_path),

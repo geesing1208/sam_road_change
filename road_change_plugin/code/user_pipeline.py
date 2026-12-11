@@ -3629,16 +3629,18 @@ def evaluate_all_existing_changes(args: argparse.Namespace) -> dict:
 
 
 def _evaluate_archived_automatic(args, manifest, truths):
-    analysis = manifest.get('automatic_analysis')
-    if not analysis or not Path(analysis).is_file():
+    snapshots = manifest.get('automatic_areas', {})
+    if not snapshots:
         raise ValueError('当前任务没有可独立评价的原始自动成果')
-    report = read_json(Path(analysis).with_name('automatic_analysis.json'))
-    entries = [entry for area in report['areas'] for entry in area['changes']
+    entries = [entry for grid, path in snapshots.items() if any(key[0] == grid for key in truths)
+               for entry in read_json(Path(path))['changes']
                if (entry['grid'], entry['before_period'], entry['after_period']) in truths]
     if not entries:
         raise ValueError('没有与原始自动变化对匹配的真值')
     import tempfile
-    target = Path(tempfile.mkdtemp(prefix='evaluation-', dir=Path(analysis).parent))
+    evaluations = Path(manifest['output_root']) / '原始自动成果' / '精度评价'
+    evaluations.mkdir(parents=True, exist_ok=True)
+    target = Path(tempfile.mkdtemp(prefix='evaluation-', dir=evaluations))
     evaluation = {'job_root': str(target), 'execution_profile': 'fast', 'change_results': entries,
                   'run_id': manifest['run_id'], 'evaluation_enabled': True}
     for index, entry in enumerate(entries):
@@ -3658,7 +3660,7 @@ def _evaluate_archived_automatic(args, manifest, truths):
     aggregate = aggregate_change_evaluations(evaluation, target)
     result = dict(evaluated_task_count=aggregate['evaluated_task_count'], aggregate_metrics=aggregate.get('json'),
                   evaluation_source='fast_automatic_vs_ground_truth', status='completed')
-    write_json(Path(analysis).parent / 'latest_automatic_evaluation.json', result)
+    write_json(evaluations / 'latest_automatic_evaluation.json', {**result, 'automatic_areas': snapshots})
     emit('complete', stage='evaluate-all-existing', **result)
     return result
 
@@ -4539,9 +4541,6 @@ def _persist_existing_pipeline(manifest: dict, manifest_path: Path, *, temporal_
     ready=manifest.get('fast_finalization_state') != 'pending'
     _write_task_report(manifest, job_root)
     if ready:
-        if manifest.get('automatic_areas') and not manifest.get('automatic_analysis'):
-            from app.automatic_results import publish_analysis
-            publish_analysis(manifest, job_root)
         publisher.publish_manifest(manifest, source_manifest=manifest_path, temporal_only=temporal_only)
         publisher.publish_reports(job_root)
     _persist_pipeline(manifest, job_root, output_root)
@@ -4973,7 +4972,6 @@ def _finalize_fast_manifest(manifest: dict, job_root: Path, *, cached_roads=Fals
                  or e['grid'] not in manifest.get('automatic_areas', {})}
         if dirty:
             archive_areas(manifest, dirty)
-            manifest.pop('automatic_analysis', None)
     for entry in manifest.get('change_results',[]):
         if id(entry) not in evaluation_pending:continue
         truth,area,field=_manifest_change_context(manifest,str(entry.get('grid','pair')),
@@ -5766,8 +5764,6 @@ def run_all(args: argparse.Namespace) -> dict:
     if plugin_automatic:
         manifest['automatic_areas'] = {grid: value for grid, value in prior.get('automatic_areas', {}).items()
                                        if grid in grids}
-        if prior.get('automatic_analysis'):
-            manifest['automatic_analysis'] = prior['automatic_analysis']
         if updating:
             manifest['pending_publication_areas'] = sorted(
                 invalid_areas | {grid for grid, _, _ in invalid_changes})
@@ -6151,10 +6147,6 @@ def run_all(args: argparse.Namespace) -> dict:
         else:
             aggregate_change_evaluations(manifest, job_root)
         publisher = ResultPublisher(output_root)
-        _write_task_report(manifest, job_root)
-        if plugin_automatic and (updating or not manifest.get('automatic_analysis')):
-            from app.automatic_results import publish_analysis
-            publish_analysis(manifest, job_root)
         updated = manifest.get('pending_publication_areas')
         publisher.publish_manifest(manifest, source_manifest=job_root / "pipeline_result.json",
                                    updated_areas=set(updated) if updated is not None else None)

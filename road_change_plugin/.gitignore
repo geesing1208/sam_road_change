@@ -11,6 +11,9 @@
 /build/
 __pycache__/
 *.py[cod]
+
+# Local imagery acquisition metadata, downloads and temporary tiles.
+/广东双时相测试数据/
 _work/
 _logs/
 outputs/

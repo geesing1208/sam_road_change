@@ -569,8 +569,9 @@ class ResultPublisher:
     ) -> dict:
         if manifest.get('fast_finalization_state') == 'pending':
             return self.index
-        if manifest.get('automatic_analysis'):
-            self.index['automatic_analysis'] = manifest['automatic_analysis']
+        manifest.pop('automatic_analysis', None)
+        self.index.pop('automatic_analysis', None)
+        if 'automatic_areas' in manifest:
             self.index['automatic_areas'] = manifest['automatic_areas']
             if not temporal_only:
                 scope = manifest.get('period_orders', {})

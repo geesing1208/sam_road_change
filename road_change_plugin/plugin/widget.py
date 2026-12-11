@@ -646,7 +646,7 @@ class RoadChangeWidget(QWidget):
         self.review_button = self._button('人工复核变化', self._show_review)
         primary_button(self.review_button)
         self.report_button = self._button('查看评价报告', self._show_evaluation)
-        self.analysis_button = self._button('查看自动成果分析', self._show_automatic_analysis)
+        self.automatic_results_button = self._button('查看自动成果', self._show_automatic_results)
         self.evaluate_automatic_button = self._button('评价原始自动成果', self._evaluate_automatic)
         self.automatic_evaluation_button = self._button('查看原始自动成果评价', self._show_automatic_evaluation)
         # Production actions and freshness warnings must remain visible even
@@ -664,7 +664,7 @@ class RoadChangeWidget(QWidget):
         self.result_actions.row.setSpacing(12)
         self.locate_button.setIcon(icon('folder'))
         form.addRow(self.result_actions)
-        form.addRow(self.analysis_button)
+        form.addRow(self.automatic_results_button)
         self.entity_export_button = self._button('导出道路实体数据库及案例', self._export_road_entities)
         form.addRow(self.entity_export_button)
         evaluation_form = self.result_group.form
@@ -743,21 +743,15 @@ class RoadChangeWidget(QWidget):
         if self._evaluation_path:
             show_evaluation(self, self._current, self._evaluation_path)
 
-    def _show_automatic_analysis(self):
-        from PySide6.QtWidgets import QDialog, QVBoxLayout, QTextBrowser
-        path = self._automatic_analysis
-        if not path:
+    def _show_automatic_results(self):
+        from .ui.automatic_results import AutomaticResultsDialog
+        if not self._automatic_areas:
             return
-        dialog = QDialog(self)
-        dialog.setWindowTitle('原始自动成果分析')
-        dialog.resize(720, 550)
-        layout = QVBoxLayout(dialog)
-        viewer = QTextBrowser(dialog)
-        viewer.setMarkdown(path.read_text(encoding='utf-8'))
-        layout.addWidget(viewer)
-        layout.addWidget(self._button('打开原始自动成果目录',
-                                     lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(path.parents[2])))))
+        grids = self._current['data'].get('input_spec', {}).get('grids', {})
+        publish = None if self.property('standalonePreview') else self.controller.show_automatic_layer
+        dialog = AutomaticResultsDialog(self._automatic_areas, grids, self.controller.runner, publish, self)
         dialog.exec()
+        dialog.deleteLater()
 
     def _evaluate_automatic(self):
         if self.evaluate_automatic_button.isEnabled():
@@ -1095,8 +1089,8 @@ class RoadChangeWidget(QWidget):
         self.update_button.setEnabled(available and compatible)
         self.review_button.setEnabled(available and not self._resume_task and
                                       any(p['result_type'] == 'road_change' for p in self._result_payloads))
-        self.analysis_button.setEnabled(bool(self._automatic_analysis))
-        self.analysis_button.setVisible(bool(self._automatic_analysis))
+        self.automatic_results_button.setEnabled(bool(self._automatic_areas))
+        self.automatic_results_button.setVisible(bool(self._automatic_areas))
         self.evaluate_automatic_button.setEnabled(
             available and not self._resume_task and bool(self._matching_automatic_truths()))
         self.automatic_evaluation_button.setEnabled(bool(self._automatic_evaluation_path))
@@ -1352,7 +1346,7 @@ class RoadChangeWidget(QWidget):
         self.metric_cards.refresh()
         self.evaluation_note.setText('未评价')
         self._evaluation_path = None
-        self._automatic_analysis = None
+        self._automatic_areas = {}
         self._automatic_evaluation_path = None
         self._automatic_pairs = set()
         self.report_button.setEnabled(False)
@@ -1374,15 +1368,19 @@ class RoadChangeWidget(QWidget):
             self._reset_results()
             self._result_payloads = formal_results(store)
             self._result_keys = {(p['result_type'], p['path']) for p in self._result_payloads}
-            analysis = (self._current or {}).get('data', {}).get('automatic_analysis')
-            if analysis and Path(analysis).is_file():
-                self._automatic_analysis = Path(analysis)
-                report = read_json(self._automatic_analysis.with_name('automatic_analysis.json'))
+            manifest = (self._current or {}).get('data', {})
+            snapshots = manifest.get('automatic_areas', {})
+            for grid, path in snapshots.items():
+                if Path(path).is_file():
+                    self._automatic_areas[grid] = read_json(path)
+            if self._automatic_areas:
                 self._automatic_pairs = {(c['grid'], c['before_period'], c['after_period'])
-                                         for area in report['areas'] for c in area['changes']}
-                pointer = self._automatic_analysis.with_name('latest_automatic_evaluation.json')
+                                         for area in self._automatic_areas.values() for c in area['changes']}
+                pointer = (Path(manifest['output_root']) / '原始自动成果' / '精度评价'
+                           / 'latest_automatic_evaluation.json')
                 if pointer.is_file():
-                    path = read_json(pointer).get('aggregate_metrics')
+                    evaluation = read_json(pointer)
+                    path = evaluation.get('aggregate_metrics') if evaluation.get('automatic_areas') == snapshots else None
                     if path and Path(path).is_file():
                         self._automatic_evaluation_path = Path(path)
             periods, changes = set(), set()

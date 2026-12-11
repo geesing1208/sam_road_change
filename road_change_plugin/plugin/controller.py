@@ -399,6 +399,9 @@ class Controller(TaskSignals):
         except (OSError, ValueError, TypeError) as exc:
             self.task_log.emit({"task_id": task_id, "level": "ERROR", "message": f"成果索引读取失败：{exc}"})
 
+    def show_automatic_layer(self, result):
+        self.result_ready.emit({'plugin_id': 'road_change', 'task_id': '', **result})
+
     def _review_updated(self, results):
         for result in results:
             self.result_ready.emit({'plugin_id': 'road_change', 'task_id': '', **result})

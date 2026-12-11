@@ -71,6 +71,7 @@ def verify(directory):
     from PySide6.QtWidgets import QApplication
     from plugin.project_state import ProjectState, read_json
     from plugin.ui.project_browser import save_configuration, scan_project
+    from plugin.ui.automatic_results import AutomaticResultsDialog
     from plugin import create_plugin
 
     QSettings.setDefaultFormat(QSettings.Format.IniFormat)
@@ -121,13 +122,45 @@ def verify(directory):
         assert first['validation_areas'] == ranges
         assert first['period_count'] == 4 and first['change_count'] == 2
         assert not first['temporal_results'] and not first.get('evaluation_summary')
-        assert widget.analysis_button.isEnabled() and widget.review_button.isEnabled()
+        assert widget.automatic_results_button.isEnabled() and widget.review_button.isEnabled()
         assert not widget.evaluate_automatic_button.isEnabled()
         assert all(not c.get('ground_truth_used') and c.get('manual_review_required') is False
                    for c in first['change_results'])
         assert any(c['changes_feature_count'] for c in first['change_results'])
-        first_report = Path(first['automatic_analysis'])
-        assert first_report.is_file()
+        first_archive = Path(first['automatic_areas']['north'])
+        assert first_archive.is_file()
+        for forbidden in ('automatic_analysis.json', '自动成果分析.md'):
+            assert not list((directory / 'results').rglob(forbidden))
+        for area in widget._automatic_areas.values():
+            assert all(Path(row['image_list']).is_file() for row in area['periods'])
+            assert all(Path(row['layers']['review_candidates']).is_file() for row in area['changes'])
+        sent = []
+        plugin.result_ready.connect(sent.append)
+        viewer = AutomaticResultsDialog(widget._automatic_areas, first['input_spec']['grids'],
+                                        widget.controller.runner, widget.controller.show_automatic_layer)
+        viewer.show()
+        try:
+            wait(lambda: bool(viewer.result))
+            viewer.scope.setCurrentIndex(viewer.scope.count() - 1)
+            wait(lambda: bool(viewer.result))
+            assert {'early', 'late'} == set(viewer.result['images'])
+            assert 'added' in viewer.items
+            viewer.background.setCurrentIndex(1)
+            viewer.filters['added'][0].setChecked(False)
+            assert not viewer.items['added'].isVisible()
+            viewer.send_button.click()
+            assert sent[-1]['metadata']['product_variant'] == 'automatic'
+            assert '原始自动成果' in sent[-1]['path']
+            viewer.layer.setCurrentIndex(1)
+            wait(lambda: bool(viewer.result))
+            assert viewer.layer.currentText() == '待复核变化候选'
+            viewer.scope.setCurrentIndex(0)
+            viewer.layer.setCurrentIndex(2)
+            wait(lambda: bool(viewer.result))
+            assert viewer.layer.currentText() == '道路面'
+        finally:
+            viewer.reject()
+        print('Archived imagery, road surfaces and automatic/candidate changes open in the read-only viewer.', flush=True)
         print('Four periods and two changes published after cancellation and resume.', flush=True)
 
         model = scan_project(directory)
@@ -143,7 +176,7 @@ def verify(directory):
         assert updated['validation_areas']['south'] != ranges['south']
         assert updated['automatic_areas']['north'] == first['automatic_areas']['north']
         assert updated['automatic_areas']['south'] != first['automatic_areas']['south']
-        assert first_report.is_file()
+        assert first_archive.is_file()
         print('One changed region recomputed. Other region kept its range and archived products.', flush=True)
 
         original = read_json(updated['automatic_areas']['north'])['changes'][0]
